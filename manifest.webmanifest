@@ -1,7 +1,7 @@
 {
-  "name": "Stat Tracker",
-  "short_name": "Stats",
-  "description": "Simple basketball stat tracking for one team.",
+  "name": "Bench Book",
+  "short_name": "Bench Book",
+  "description": "Bench Book: simple basketball stat tracking for one team.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

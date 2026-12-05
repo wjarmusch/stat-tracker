@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 8; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 9; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -274,7 +274,7 @@
         </div>
       </header>
       <main class="page"><div class="page-inner">
-        ${noRoster ? `<div class="empty"><span class="big">Welcome</span>Start by adding your players.
+        ${noRoster ? `<div class="empty"><span class="big">Welcome to Bench Book</span>Start by adding your players.
             <div class="row-btns">
               <button class="btn primary" data-act="go" data-to="#/settings">Set Up Roster</button>
               <button class="btn" data-act="roster-import">${ic('upload')}<span>Import Roster</span></button>
@@ -439,7 +439,7 @@
       </div>
       ${db.settings.trackOpponent ? `<div class="opp-btns" aria-label="Opponent score">
           <button data-act="opp-minus" ${s.opp ? '' : 'disabled'} aria-label="Remove last opponent basket">${ic('minus')}</button>
-          <button data-act="opp-add" data-v="1">+1</button><button data-act="opp-add" data-v="2">+2</button><button data-act="opp-add" data-v="3">+3</button>
+          <button data-act="opp-add" data-v="1" aria-label="Opponent free throw">FT</button><button data-act="opp-add" data-v="2" aria-label="Opponent 2-pointer">2PT</button><button data-act="opp-add" data-v="3" aria-label="Opponent 3-pointer">3PT</button>
         </div>` : ''}`;
     let ph = '';
     for (let n = 1; n <= g.numPeriods; n++) {
@@ -766,11 +766,11 @@
   }
   function exportBackup() {
     const payload = { type: 'bstat-backup', version: 1, exported: new Date().toISOString(), data: db };
-    shareFile(`stat-tracker-backup-${today()}.json`, 'application/json', JSON.stringify(payload));
+    shareFile(`bench-book-backup-${today()}.json`, 'application/json', JSON.stringify(payload));
   }
   async function importFile(file) {
     let data;
-    try { data = JSON.parse(await file.text()); } catch { alert("That file couldn't be read. Choose a Stat Tracker .json file."); return; }
+    try { data = JSON.parse(await file.text()); } catch { alert("That file couldn't be read. Choose a Bench Book .json file."); return; }
     if (data && data.type === 'bstat-game' && data.game && Array.isArray(data.game.events)) {
       const g = migrate({ games: [data.game] }).games[0];
       const existing = getGame(g.id);
@@ -801,7 +801,7 @@
       location.hash = '#/';
       route();
     } else {
-      alert("That isn't a Stat Tracker game or backup file.");
+      alert("That isn't a Bench Book game or backup file.");
     }
   }
 
@@ -991,7 +991,7 @@
           <div class="toggle-list">
             <label class="toggle"><span>Track missed shots<small>Adds a Missed row (FT, 2PT, 3PT) for shooting percentages.</small></span>
               <input type="checkbox" data-setting="trackMisses" ${s.trackMisses ? 'checked' : ''}></label>
-            <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with +1 / +2 / +3 buttons.</small></span>
+            <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with FT / 2PT / 3PT buttons.</small></span>
               <input type="checkbox" data-setting="trackOpponent" ${s.trackOpponent ? 'checked' : ''}></label>
             <div class="toggle"><span>Game format<small>Applies to new games.</small></span>
               <span class="seg">
