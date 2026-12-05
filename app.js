@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 7; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 8; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -33,6 +33,7 @@
       accent: '',     // team color (hex); '' = default orange
       logo: '',       // data URL
       logoColor: '',  // main color found in the logo
+      iconStyle: 'ball', // app icon: 'ball' (team color) or 'logo'
     },
     roster: [],
     games: [],
@@ -944,6 +945,16 @@
             </div>
             <span class="hint" style="margin:0;font-weight:400">Used for the score, buttons and highlights. Adjusted automatically so it stays readable in light and dark mode.</span>
           </div>
+          <div class="field" style="margin-top:18px">App icon
+            <div class="icon-row">
+              <img id="icon-preview" class="icon-preview" src="${lastIcon}" alt="App icon preview">
+              ${s.logo ? `<span class="seg">
+                <label><input type="radio" name="iconStyle" data-setting="iconStyle" value="ball" ${s.iconStyle !== 'logo' ? 'checked' : ''}>Basketball</label>
+                <label><input type="radio" name="iconStyle" data-setting="iconStyle" value="logo" ${s.iconStyle === 'logo' ? 'checked' : ''}>Logo</label>
+              </span>` : `<span class="hint" style="margin:0;font-weight:400">Upload a logo to use it as the icon instead.</span>`}
+            </div>
+            <span class="hint" style="margin:0;font-weight:400">Updates the browser tab icon right away. iPhone and iPad set the Home Screen icon when the app is added. See <button class="link" data-act="icon-help" style="font-size:14px;padding:0">how to update it</button>.</span>
+          </div>
         </section>
 
         <section class="card">
@@ -1118,7 +1129,17 @@
     'check-updates': () => checkForUpdates(),
     'set-accent': el => { db.settings.accent = sameColor(el.dataset.hex, DEFAULT_ACCENT) ? '' : el.dataset.hex; save(); applyTeamColors(); keepScroll(renderSettings); },
     'logo-upload': () => { const inp = $('#logo-input'); inp.value = ''; inp.click(); },
-    'logo-remove': () => { db.settings.logo = ''; db.settings.logoColor = ''; save(); keepScroll(renderSettings); },
+    'logo-remove': () => { db.settings.logo = ''; db.settings.logoColor = ''; save(); updateIcons(); keepScroll(renderSettings); },
+    'icon-help': () => openModal(`
+      <h2>Update the Home Screen icon</h2>
+      <p class="hint" style="margin:0">iPhone and iPad save the icon when the app is added and don't let it change afterward. To get the new icon:</p>
+      <ol class="steps">
+        <li><b>Export Backup</b> (bottom of this page) and save the file to Files. <b>Removing the app erases its data</b>, so don't skip this.</li>
+        <li>Press and hold the app on your Home Screen → <b>Delete Bookmark</b> / <b>Remove</b>.</li>
+        <li>Open the link in Safari → Share → <b>Add to Home Screen</b>. The new icon is used.</li>
+        <li>Open the app → Team &amp; Settings → <b>Import Game or Backup</b> → choose your backup file.</li>
+      </ol>
+      <div class="modal-actions"><button class="btn primary" data-act="close-modal">Got it</button></div>`),
     'roster-export': () => exportRoster(),
     'roster-file': () => { const inp = $('#roster-input'); inp.value = ''; inp.click(); },
     'roster-apply': () => applyRosterImport(),
@@ -1166,6 +1187,7 @@
     if (el.dataset.setting && el.dataset.setting !== 'teamName') {
       setSetting(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value);
       if (el.dataset.setting === 'theme') applyTheme();
+      if (el.dataset.setting === 'iconStyle') updateIcons();
       return;
     }
     if (el.dataset.setting === 'teamName') {
@@ -1253,6 +1275,53 @@
     const toastAccent = rgbToHex(readableOn(hex, '#2c2e34', 1));
     el.textContent = `:root{${light}}:root[data-theme="dark"]{${dark}}` +
       `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${dark}}}#toast button{color:${toastAccent}}`;
+    updateIcons(hex);
+  }
+
+  // ----- App icon: basketball in the team color, or the team logo -----
+  let iconToken = 0, lastIcon = '';
+  function setLink(rel, href, type) {
+    let link = document.querySelector(`link[rel="${rel}"]`);
+    if (!link) { link = document.createElement('link'); link.rel = rel; document.head.appendChild(link); }
+    link.href = href;
+    if (type) link.type = type; else link.removeAttribute('type');
+  }
+  async function updateIcons(colorHex) {
+    const token = ++iconToken;
+    const s = db.settings;
+    const color = colorHex || s.accent || DEFAULT_ACCENT;
+    let logo = null;
+    if (s.iconStyle === 'logo' && s.logo) {
+      logo = new Image(); logo.src = s.logo;
+      try { await logo.decode(); } catch { logo = null; }
+    }
+    if (token !== iconToken) return; // a newer update started
+    const rgb = hexToRgb(color);
+    const lines = contrast(rgb, [255, 255, 255]) >= contrast(rgb, [20, 20, 22]) ? '#ffffff' : '#141416';
+    const make = size => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const x = c.getContext('2d');
+      if (logo) {
+        x.fillStyle = '#ffffff'; x.fillRect(0, 0, size, size);
+        const pad = size * .12, box = size - pad * 2;
+        const r = Math.min(box / logo.naturalWidth, box / logo.naturalHeight);
+        const w = logo.naturalWidth * r, h = logo.naturalHeight * r;
+        x.drawImage(logo, (size - w) / 2, (size - h) / 2, w, h);
+      } else {
+        x.fillStyle = color; x.fillRect(0, 0, size, size);
+        x.scale(size / 512, size / 512);
+        x.strokeStyle = lines; x.lineWidth = 22; x.lineCap = 'round';
+        x.beginPath(); x.arc(256, 256, 168, 0, Math.PI * 2); x.stroke();
+        x.stroke(new Path2D('M256 88v336M88 256h336'));
+        x.stroke(new Path2D('M137 137c40 40 62 76 62 119s-22 79-62 119M375 137c-40 40-62 76-62 119s22 79 62 119'));
+      }
+      return c.toDataURL('image/png');
+    };
+    setLink('icon', make(64), 'image/png');
+    lastIcon = make(180);
+    setLink('apple-touch-icon', lastIcon);
+    const prev = $('#icon-preview');
+    if (prev) prev.src = lastIcon;
   }
   const logoImg = size => (db.settings.logo ? `<img class="team-logo ${size}" src="${db.settings.logo}" alt="">` : '');
   function keepScroll(fn) { const pg = $('.page'); const top = pg ? pg.scrollTop : 0; fn(); const pg2 = $('.page'); if (pg2) pg2.scrollTop = top; }

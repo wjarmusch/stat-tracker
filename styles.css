@@ -464,3 +464,8 @@ body.is-dragging, body.is-dragging * { -webkit-user-select: none; user-select: n
 }
 #update-bar[hidden] { display: none; }
 #update-bar button { height: 34px; padding: 0 16px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+
+/* ---------- App icon ---------- */
+.icon-row { display: flex; align-items: center; gap: 14px; }
+.icon-preview { width: 52px; height: 52px; border-radius: 12px; flex: none; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); background: var(--fill); }
+.steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }

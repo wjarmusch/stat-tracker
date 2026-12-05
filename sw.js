@@ -1,7 +1,7 @@
 // Offline support: serve app files from cache (fast, works with no signal),
 // and refresh them from the network in the background.
 // Bump VERSION on every deploy (keep in sync with APP_VERSION in app.js).
-const VERSION = 7;
+const VERSION = 8;
 const CACHE = 'stat-tracker-v' + VERSION;
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
