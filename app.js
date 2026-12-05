@@ -241,7 +241,10 @@
       </header>
       <main class="page"><div class="page-inner">
         ${noRoster ? `<div class="empty"><b>Welcome!</b><br>Start by adding your players.<br>
-            <button class="btn primary" data-act="go" data-to="#/settings">Set Up Roster</button></div>` : ''}
+            <span class="row-btns" style="justify-content:center">
+              <button class="btn primary" data-act="go" data-to="#/settings">Set Up Roster</button>
+              <button class="btn" data-act="roster-import">Import Roster</button>
+            </span></div>` : ''}
         ${games.length ? `<ul class="game-list">${games.map(gameRow).join('')}</ul>`
           : noRoster ? '' : `<div class="empty">No games yet. Tap <b>+ New Game</b> to start tracking.</div>`}
       </div></main>`;
@@ -623,6 +626,8 @@
       toast('Game imported');
       location.hash = '#/box/' + g.id;
       route();
+    } else if (data && data.type === 'bstat-roster' && Array.isArray(data.players)) {
+      rosterImportModal(rosterFileToText(data), data.teamName);
     } else if (data && data.type === 'bstat-backup' && data.data) {
       const n = (data.data.games || []).length;
       if (!confirm(`Replace ALL data on this device with this backup (${n} game${n === 1 ? '' : 's'})? This can't be undone.`)) return;
@@ -634,6 +639,103 @@
     } else {
       alert("That isn't a Stat Tracker game or backup file.");
     }
+  }
+
+  // ================= Roster import / export =================
+  // Accepts one player per line: "23 Jordan", "#23 Jordan Smith", "23, Jordan", "Jordan, 23", "Jordan 23" or just "Jordan".
+  function parseRosterText(text) {
+    const out = [];
+    for (let line of String(text || '').split(/\r?\n/)) {
+      line = line.replace(/"/g, '').replace(/\s+/g, ' ').trim();
+      if (!line || /^(#|no\.?|num(ber)?|jersey)?\s*[,;\t ]\s*(name|player)/i.test(line) || /^(name|player)s?\s*[,;\t ]\s*(#|no\.?|num(ber)?|jersey)$/i.test(line)) continue;
+      let m, number = '', name = line;
+      if ((m = line.match(/^#?\s*(\d{1,3})\s*[,;:.\-–\t ]\s*(.+)$/))) { number = m[1]; name = m[2]; }
+      else if ((m = line.match(/^(.+?)\s*[,;\t ]\s*#?(\d{1,3})$/))) { name = m[1]; number = m[2]; }
+      name = name.replace(/\s*[,;\t]\s*/g, ' ').trim();
+      if (name || number) out.push({ name, number });
+    }
+    return out;
+  }
+  const rosterFileToText = data => (data.players || []).map(p => `${p.number ?? ''} ${p.name ?? ''}`.trim()).join('\n');
+  function rosterImportModal(prefill = '', fileTeamName = '') {
+    const hasRoster = db.roster.length > 0;
+    openModal(`
+      <h2>Import Roster</h2>
+      <p class="hint" style="margin:0">Paste one player per line with number and name, such as <b>23 Jordan</b> or <b>23, Jordan Smith</b>.
+        You can also load a roster file, CSV or text file.</p>
+      <textarea id="roster-text" rows="8" placeholder="3 Jordan&#10;5 Ava&#10;10 Marcus" autocapitalize="words" autocomplete="off">${esc(prefill)}</textarea>
+      <div id="roster-preview" class="hint" style="margin:0"></div>
+      ${fileTeamName ? `<label class="toggle" style="padding:0;border:0"><span>Use team name “${esc(fileTeamName)}”</span>
+        <input type="checkbox" id="roster-team" value="${esc(fileTeamName)}" ${db.settings.teamName === 'My Team' ? 'checked' : ''}></label>` : ''}
+      ${hasRoster ? `<span class="seg">
+          <label><input type="radio" name="rmode" value="replace" checked>Replace roster</label>
+          <label><input type="radio" name="rmode" value="add">Add to roster</label>
+        </span>` : ''}
+      <div class="modal-actions" style="justify-content:space-between">
+        <button class="btn" data-act="roster-file">Choose File…</button>
+        <span class="row-btns">
+          <button class="btn" data-act="close-modal">Cancel</button>
+          <button class="btn primary" data-act="roster-apply" id="roster-apply">Import</button>
+        </span>
+      </div>`);
+    updateRosterPreview();
+    if (!prefill) $('#roster-text').focus();
+  }
+  function updateRosterPreview() {
+    const el = $('#roster-preview'); if (!el) return;
+    const list = parseRosterText($('#roster-text').value);
+    const add = $('input[name="rmode"]:checked')?.value === 'add';
+    const room = MAX_PLAYERS - (add ? db.roster.length : 0);
+    $('#roster-apply').disabled = !list.length;
+    if (!list.length) { el.textContent = 'No players yet.'; return; }
+    el.innerHTML = `<b>${list.length} player${list.length === 1 ? '' : 's'}:</b> ` +
+      esc(list.slice(0, 15).map(p => (p.number ? '#' + p.number + ' ' : '') + (p.name || '?')).join(', ')) +
+      (list.length > room ? `<br><span style="color:var(--danger)">Only ${Math.max(room, 0)} more will fit (roster max is ${MAX_PLAYERS}).</span>` : '');
+  }
+  async function loadRosterFile(file) {
+    const text = await file.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* plain text / CSV */ }
+    let lines = text, team = '';
+    if (data && typeof data === 'object') {
+      const players = data.type === 'bstat-roster' ? data.players
+        : data.type === 'bstat-backup' ? data.data?.roster
+        : data.type === 'bstat-game' ? data.game?.players : null;
+      if (!Array.isArray(players)) { alert("That file doesn't contain a roster."); return; }
+      lines = rosterFileToText({ players });
+      team = data.teamName || data.data?.settings?.teamName || data.team || '';
+    }
+    rosterImportModal(lines, team && team !== db.settings.teamName ? team : '');
+  }
+  function applyRosterImport() {
+    const list = parseRosterText($('#roster-text').value);
+    if (!list.length) return;
+    const add = $('input[name="rmode"]:checked')?.value === 'add';
+    const norm = s => String(s || '').trim().toLowerCase();
+    const old = db.roster;
+    const next = add ? [...old] : [];
+    let skipped = 0;
+    for (const p of list) {
+      if (add && next.some(r => norm(r.name) === norm(p.name) && String(r.number) === String(p.number))) continue;
+      if (next.length >= MAX_PLAYERS) { skipped++; continue; }
+      // Reuse an existing player's id when the name matches, so past games stay linked.
+      const match = !add && old.find(r => norm(r.name) === norm(p.name) && !next.includes(r));
+      next.push(match ? { ...match, number: p.number, name: p.name } : { id: uid(), name: p.name, number: p.number, active: true });
+    }
+    db.roster = next;
+    const team = $('#roster-team');
+    if (team && team.checked) db.settings.teamName = team.value;
+    save();
+    closeModal();
+    route();
+    toast(`Roster imported: ${next.length} player${next.length === 1 ? '' : 's'}` + (skipped ? ` (${skipped} didn't fit)` : ''));
+  }
+  function exportRoster() {
+    const payload = {
+      type: 'bstat-roster', version: 1, exported: new Date().toISOString(), teamName: db.settings.teamName,
+      players: db.roster.map(r => ({ number: r.number, name: r.name, active: r.active !== false })),
+    };
+    shareFile(`${slug(db.settings.teamName)}-roster.json`, 'application/json', JSON.stringify(payload, null, 1));
   }
 
   // ================= Settings =================
@@ -664,6 +766,8 @@
           <div class="row-btns">
             <button class="btn primary" data-act="add-player" ${full ? 'disabled' : ''}>+ Add Player</button>
             ${db.roster.length > 1 ? `<button class="btn" data-act="sort-roster">Sort by Number</button>` : ''}
+            <button class="btn" data-act="roster-import">Import Roster</button>
+            ${db.roster.length ? `<button class="btn" data-act="roster-export">Export Roster</button>` : ''}
           </div>
         </section>
 
@@ -787,6 +891,10 @@
     },
     'sort-roster': () => { db.roster.sort(numSort); save(); renderSettings(); },
     'export-backup': () => exportBackup(),
+    'roster-import': () => rosterImportModal(),
+    'roster-export': () => exportRoster(),
+    'roster-file': () => { const inp = $('#roster-input'); inp.value = ''; inp.click(); },
+    'roster-apply': () => applyRosterImport(),
     import: () => { const inp = $('#import-input'); inp.value = ''; inp.click(); },
     'erase-all': () => {
       if (!confirm('Erase ALL games, roster and settings on this device? Export a backup first if you want to keep anything.')) return;
@@ -816,6 +924,7 @@
 
   document.addEventListener('input', e => {
     const el = e.target;
+    if (el.id === 'roster-text') { updateRosterPreview(); return; }
     if (el.dataset.setting === 'teamName') { setSetting('teamName', el.value); return; }
     const row = el.closest('.roster-row');
     if (row && (el.dataset.field === 'name' || el.dataset.field === 'number')) {
@@ -849,6 +958,8 @@
       return;
     }
     if (el.id === 'import-input' && el.files && el.files[0]) importFile(el.files[0]);
+    if (el.id === 'roster-input' && el.files && el.files[0]) loadRosterFile(el.files[0]);
+    if (el.name === 'rmode') updateRosterPreview();
   });
 
   // Keyboard: Cmd/Ctrl+Z undoes during a game (handy with a keyboard case).
