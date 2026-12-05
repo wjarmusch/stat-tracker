@@ -76,7 +76,7 @@
     } catch { return defaults(); }
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); if (view === 'settings') flashSaved(); }
     catch { toast('Could not save — storage is full or blocked'); }
   }
   let db = load();
@@ -211,9 +211,12 @@
   });
 
   // ================= Router =================
+  let lastHash = '#/';
   function route() {
     closeModal();
     const [v, id] = (location.hash || '#/').replace(/^#\/?/, '').split('/');
+    if (v === 'settings' && view !== 'settings') returnTo = lastHash;
+    lastHash = v === 'settings' ? lastHash : location.hash || '#/';
     view = v || 'games';
     if (view === 'game' || view === 'box') {
       const g = getGame(id);
@@ -744,8 +747,9 @@
     const full = db.roster.length >= MAX_PLAYERS;
     app.innerHTML = `
       <header class="bar">
-        <button class="btn ghost" data-act="back">‹ Back</button>
-        <div class="bar-title" style="font-size:17px">Team &amp; Settings</div>
+        <div class="bar-title" style="font-size:17px">Team &amp; Settings
+          <span id="saved-ind" class="saved-ind">Saves automatically</span></div>
+        <button class="btn primary" data-act="settings-done">Done</button>
       </header>
       <main class="page"><div class="page-inner">
         <section class="card">
@@ -804,14 +808,31 @@
             <button class="btn danger" data-act="erase-all">Erase All Data</button>
           </div>
         </section>
+
+        <div class="settings-done">
+          <p class="hint" style="margin:0">✓ Changes save automatically as you type.</p>
+          <button class="btn primary block" data-act="settings-done">${doneLabel()}</button>
+        </div>
       </div></main>`;
+  }
+  // Where "Done" on the settings page returns to.
+  let returnTo = '#/';
+  const doneLabel = () => (/^#\/game\//.test(returnTo) ? 'Done — Back to Game' : /^#\/box\//.test(returnTo) ? 'Done — Back to Box Score' : 'Done');
+  let savedTimer = null;
+  function flashSaved() {
+    const el = $('#saved-ind');
+    if (!el) return;
+    el.textContent = '✓ Saved';
+    el.classList.add('on');
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => { el.textContent = 'Saves automatically'; el.classList.remove('on'); }, 1500);
   }
 
   // ================= Event handling =================
   const current = () => (gameId ? getGame(gameId) : null);
   const actions = {
     go: el => { location.hash = el.dataset.to; },
-    back: () => { history.length > 1 ? history.back() : (location.hash = '#/'); },
+    'settings-done': () => { location.hash = returnTo; },
     'close-modal': () => closeModal(),
     'new-game': () => newGameModal(),
     'delete-game': el => {
