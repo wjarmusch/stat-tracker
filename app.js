@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
+  const APP_VERSION = 7; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -1006,6 +1007,7 @@
         <div class="settings-done">
           <p class="hint" style="margin:0">Changes save automatically as you type.</p>
           <button class="btn primary block" data-act="settings-done">${doneLabel()}</button>
+          <div class="version-row">Version ${APP_VERSION} · <button class="link" data-act="check-updates">Check for Updates</button></div>
         </div>
       </div></main>`;
   }
@@ -1112,6 +1114,8 @@
     'sort-roster': () => { db.roster.sort(numSort); save(); renderSettings(); },
     'export-backup': () => exportBackup(),
     'roster-import': () => rosterImportModal(),
+    'apply-update': () => location.reload(),
+    'check-updates': () => checkForUpdates(),
     'set-accent': el => { db.settings.accent = sameColor(el.dataset.hex, DEFAULT_ACCENT) ? '' : el.dataset.hex; save(); applyTeamColors(); keepScroll(renderSettings); },
     'logo-upload': () => { const inp = $('#logo-input'); inp.value = ''; inp.click(); },
     'logo-remove': () => { db.settings.logo = ''; db.settings.logoColor = ''; save(); keepScroll(renderSettings); },
@@ -1309,6 +1313,45 @@
     if (meta) meta.content = dark ? '#0c0d10' : '#f2f2f7';
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+
+  // ================= App updates =================
+  // The offline cache serves the saved copy instantly; a new version installs in the
+  // background and we offer a one-tap reload. Home Screen apps usually resume instead of
+  // relaunching, so also check whenever the app comes back to the foreground.
+  let swReg = null;
+  const isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !/[?&]sw=1/.test(location.search); // ?sw=1 tests offline mode locally
+  function showUpdateBar() {
+    const bar = $('#update-bar');
+    if (bar) bar.hidden = false;
+  }
+  if ('serviceWorker' in navigator && !isLocal) {
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) showUpdateBar();
+      hadController = true;
+    });
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      swReg = reg;
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+  }
+  // Manual check: confirm the site is reachable, drop the saved app files (never your data), reload fresh.
+  async function checkForUpdates() {
+    if (!navigator.onLine) { toast('Connect to the internet to check for updates'); return; }
+    toast('Checking for updates…');
+    try {
+      const res = await fetch('sw.js', { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const latest = Number(((await res.text()).match(/const VERSION = (\d+)/) || [])[1]);
+      if (latest && latest === APP_VERSION) { toast(`You're on the latest version (${APP_VERSION})`); return; }
+    } catch { toast("Can't reach the site right now — try again later"); return; }
+    if (swReg) await swReg.update().catch(() => {});
+    if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+    location.reload();
+  }
 
   applyTheme();
   applyTeamColors();

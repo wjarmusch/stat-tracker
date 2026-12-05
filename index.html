@@ -18,15 +18,13 @@
   <div id="app"></div>
   <dialog id="modal"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="update-bar" role="status" aria-live="polite" hidden>
+    <span>A new version is ready.</span>
+    <button data-act="apply-update">Update</button>
+  </div>
   <input type="file" id="import-input" accept=".json,application/json" hidden>
   <input type="file" id="logo-input" accept="image/*" hidden>
   <input type="file" id="roster-input" accept=".json,.csv,.txt,application/json,text/csv,text/plain" hidden>
   <script src="app.js"></script>
-  <script>
-    // Offline cache only on the real site; local testing always loads fresh files.
-    if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
-    }
-  </script>
 </body>
 </html>
