@@ -1,7 +1,7 @@
 // Offline support: serve app files from cache (fast, works with no signal),
 // and refresh them from the network in the background.
 // Bump VERSION on every deploy (keep in sync with APP_VERSION in app.js).
-const VERSION = 10;
+const VERSION = 11;
 const CACHE = 'bench-book-v' + VERSION;
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',

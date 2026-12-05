@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 10; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 11; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;

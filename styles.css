@@ -486,3 +486,100 @@ table.box th .th-sort { font-weight: 700; }
 .player-link:active { color: var(--accent); }
 dialog.wide { width: min(980px, calc(100vw - 24px)); }
 @media print { .season-controls, .hint { display: none !important; } .tiles { grid-template-columns: repeat(4, 1fr); } .tile { box-shadow: none; border: 1px solid #ddd; } }
+
+/* ---------- Compact game screen: phones only (iPad untouched) ---------- */
+/* Phone portrait: tighter header, narrow columns, cells stacked vertically */
+@media (max-width: 600px) {
+  :root { --lw: 40px; --cw: 64px; --hh: 44px; --rh: 64px; --rh-pts: 150px; --gap: 4px; }
+  .game-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding-bottom: 8px; }
+  .game-bar .gb-score { display: contents; }
+  .game-bar .sb { gap: 8px; justify-self: end; }
+  .game-bar .opp-btns { grid-column: 1 / -1; justify-self: stretch; justify-content: space-between; }
+  .game-bar .opp-btns button { flex: 1; }
+  .game-bar .gb-periods { min-width: 0; align-self: center; }
+  .game-bar .gb-actions { gap: 5px; justify-self: end; }
+  .game-bar .arrange-hint { grid-column: 1 / -1; order: 5; }
+  .mu-opp { max-width: none; font-size: 16px; }
+  .sc-val { font-size: 26px; }
+  .sc-name { font-size: 9.5px; max-width: 72px; }
+  .sb-dash { margin-top: 10px; }
+  .game-bar .team-logo.sm { width: 28px; height: 28px; }
+  .gb-periods .chip { min-width: 32px; padding: 0 6px; height: 32px; }
+  .gb-periods .chip.add { padding: 0 6px; }
+  .gb-actions .btn, .gb-actions .btn.primary { width: 36px; height: 36px; padding: 0; }
+  .gb-actions .btn span { display: none; }
+  .gb-actions .btn[data-act="arrange"].primary { width: auto; padding: 0 14px; }
+  .gb-actions .btn[data-act="arrange"].primary span { display: inline; }
+
+  .corner span { font-size: 11px; padding: 3px 6px; }
+  .rl { font-size: 9.5px; letter-spacing: .02em; }
+  .ph { padding: 0 2px; }
+  .ph-num { font-size: 18px; }
+  .ph-num small { font-size: 11px; }
+  .ph-name { font-size: 11px; margin-top: 1px; }
+  .cell { padding: 4px; gap: 4px; }
+  .val { font-size: 24px; }
+
+  /* counts: value on top (− tucked left), big + underneath */
+  .cell.count { grid-template-columns: 18px 1fr 18px; grid-template-rows: 1fr minmax(30px, 1fr); }
+  .cell.count .minus { grid-column: 1; grid-row: 1; }
+  .cell.count .val { grid-column: 2; grid-row: 1; }
+  .cell.count .plus { grid-column: 1 / -1; grid-row: 2; }
+  .cell.count .minus .ic, .cell.shot .minus .ic { width: 14px; height: 14px; }
+  .cell.count .plus .ic { width: 20px; height: 20px; }
+
+  /* points: value on top, FT / 2PT / 3PT stacked full width */
+  .cell.shot { grid-template-columns: 1fr; grid-template-rows: 34px 1fr; }
+  .shot-left { grid-template-columns: 18px 1fr 18px; grid-template-rows: 1fr; gap: 0; }
+  .shot-left .val { grid-column: 2; grid-row: 1; font-size: 26px; }
+  .shot-left .minus { grid-column: 1; grid-row: 1; }
+  .shot-btns { gap: 4px; }
+  .shot-btns .plus { font-size: 14px; }
+}
+
+/* Phone landscape: one-row header, short rows so every stat fits on screen */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root { --lw: 46px; --cw: 108px; --hh: 34px; --rh: 38px; --rh-pts: 64px; --gap: 4px; }
+  .game-bar { flex-wrap: nowrap; min-height: 0; gap: 10px; padding-top: calc(5px + env(safe-area-inset-top)); padding-bottom: 5px; }
+  .game-bar .gb-left { flex: 0 1 auto; }
+  .game-bar:has(.opp-btns) .matchup { display: none; }
+  .mu-date { display: none; }
+  .mu-opp { max-width: 22vw; font-size: 15px; }
+  .gb-score { flex-wrap: nowrap; gap: 10px; }
+  .sb { gap: 8px; }
+  .sc-val { font-size: 22px; }
+  .sc-name { font-size: 9px; max-width: 70px; }
+  .sb-dash { margin-top: 8px; }
+  .game-bar .team-logo.sm { width: 26px; height: 26px; }
+  .opp-btns button { height: 30px; min-width: 34px; padding: 0 6px; font-size: 13px; }
+  .game-bar .gb-periods { flex: 0 1 auto; min-width: 0; align-self: center; }
+  .gb-periods .chip { min-width: 34px; padding: 0 7px; height: 30px; font-size: 13px; }
+  .game-bar .gb-actions { gap: 5px; margin-left: auto; flex: none; }
+  .gb-actions .btn, .gb-actions .btn.primary { width: 34px; height: 34px; padding: 0; }
+  .gb-actions .btn span { display: none; }
+  .gb-actions .btn[data-act="arrange"].primary { width: auto; padding: 0 14px; }
+  .gb-actions .btn[data-act="arrange"].primary span { display: inline; }
+  .arrange-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .rl { justify-content: center; padding: 0; font-size: 9.5px; letter-spacing: .03em; }
+  .rl-long { display: none; } .rl-short { display: inline; }
+  .corner { justify-content: center; padding: 0; }
+  .corner span { font-size: 11px; padding: 3px 6px; }
+  .ph { flex-direction: row; gap: 5px; align-items: baseline; }
+  .ph-num { font-size: 17px; }
+  .ph-num small { font-size: 11px; }
+  .ph-name { font-size: 11.5px; margin-top: 0; }
+  .ph-grip { top: 3px; right: 4px; }
+  .cell { padding: 3px; gap: 3px; }
+  .val { font-size: 21px; }
+  .cell.count .plus .ic { width: 19px; height: 19px; }
+  .cell .minus .ic { width: 15px; height: 15px; }
+
+  /* points: value row on top, FT / 2PT / 3PT side by side underneath */
+  .cell.shot { grid-template-columns: 1fr; grid-template-rows: 24px 1fr; }
+  .shot-left { grid-template-columns: 22px 1fr 22px; grid-template-rows: 1fr; gap: 0; }
+  .shot-left .val { grid-column: 2; grid-row: 1; font-size: 21px; }
+  .shot-left .minus { grid-column: 1; grid-row: 1; }
+  .shot-btns { grid-template-rows: 1fr; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  .shot-btns .plus { font-size: 13px; }
+}
