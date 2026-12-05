@@ -397,8 +397,8 @@
     const k = `${p.id}:${s.key}`;
     if (s.kind) {
       const miss = s.kind === 'miss';
-      const lbl = v => (miss ? (v === 1 ? 'FT' : v + 'PT') : '+' + v);
-      const aria = v => (miss ? `Missed ${v === 1 ? 'free throw' : v + '-pointer'}` : `Add ${v} point${v > 1 ? 's' : ''}`);
+      const lbl = v => (v === 1 ? 'FT' : v + 'PT');
+      const aria = v => `${miss ? 'Missed' : 'Made'} ${v === 1 ? 'free throw' : v + '-pointer'}`;
       return `<div class="cell shot${miss ? ' miss' : ''}" data-pid="${p.id}" data-stat="${s.key}">
         <div class="shot-left"><span class="val" data-k="${k}"></span><button class="minus" data-act="minus" aria-label="Remove last">${ic('minus')}</button></div>
         <div class="shot-btns">${[1, 2, 3].map(v => `<button class="plus" data-act="add" data-v="${v}" aria-label="${aria(v)}">${lbl(v)}</button>`).join('')}</div>
