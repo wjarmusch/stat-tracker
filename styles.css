@@ -469,3 +469,20 @@ body.is-dragging, body.is-dragging * { -webkit-user-select: none; user-select: n
 .icon-row { display: flex; align-items: center; gap: 14px; }
 .icon-preview { width: 52px; height: 52px; border-radius: 12px; flex: none; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); background: var(--fill); }
 .steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; line-height: 1.45; }
+
+/* ---------- Season stats ---------- */
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 600px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tile { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.tile-val { font: 700 28px var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.tile-val.accent { color: var(--accent); }
+.tile-lbl { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.season-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.season-controls .seg-ctl { align-self: auto; }
+.th-sort { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; padding: 4px 2px; white-space: nowrap; }
+.th-sort.on { color: var(--accent); }
+table.box th .th-sort { font-weight: 700; }
+.player-link { font: inherit; font-weight: 600; color: var(--ink); padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.player-link:active { color: var(--accent); }
+dialog.wide { width: min(980px, calc(100vw - 24px)); }
+@media print { .season-controls, .hint { display: none !important; } .tiles { grid-template-columns: repeat(4, 1fr); } .tile { box-shadow: none; border: 1px solid #ddd; } }

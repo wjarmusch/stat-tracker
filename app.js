@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 9; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 10; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -59,6 +59,7 @@
     grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     sort: '<path d="M11 5h10M11 12h7M11 19h4"/><path d="m3 16 3 3 3-3M6 5v14"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M8 16v-5M13 16V7M18 16v-8"/>',
   };
   const ic = name => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -255,6 +256,7 @@
       gameId = id;
       view === 'game' ? renderGame(g) : renderBox(g);
     } else if (view === 'settings') renderSettings();
+    else if (view === 'season') renderSeason();
     else { view = 'games'; renderGames(); }
     if (view !== 'game') arranging = false;
     keepAwake(view === 'game');
@@ -269,6 +271,7 @@
       <header class="bar">
         <div class="bar-title brand">${logoImg('lg')}<span>${esc(db.settings.teamName)}</span></div>
         <div class="bar-actions">
+          ${db.games.length ? `<button class="btn" data-act="go" data-to="#/season" aria-label="Season stats">${ic('chart')}<span>Season</span></button>` : ''}
           <button class="btn" data-act="go" data-to="#/settings" aria-label="Team and settings">${ic('gear')}<span>Team &amp; Settings</span></button>
           <button class="btn primary" data-act="new-game" ${noRoster ? 'disabled' : ''}>${ic('plus')}<span>New Game</span></button>
         </div>
@@ -775,6 +778,7 @@
       const g = migrate({ games: [data.game] }).games[0];
       const existing = getGame(g.id);
       if (existing && !confirm(`This game (vs ${g.opponent || 'Opponent'}, ${fmtDate(g.date)}) is already here. Replace it with the imported copy?`)) return;
+      mapGameToRoster(g);
       // Bring in any players we don't have yet so names stay editable here.
       for (const p of g.players) {
         if (!db.roster.some(r => r.id === p.id) && db.roster.length < MAX_PLAYERS && !p.hidden) {
@@ -915,6 +919,243 @@
       players: db.roster.map(r => ({ number: r.number, name: r.name, active: r.active !== false })),
     };
     shareFile(`${slug(db.settings.teamName)}-roster.json`, 'application/json', JSON.stringify(payload, null, 1));
+  }
+
+  // ================= Season stats =================
+  const normName = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  // Games made on another device use that device's player ids; match them to this roster by name + number.
+  function rosterMatch(p) {
+    const byId = db.roster.find(r => r.id === p.id);
+    if (byId) return byId;
+    const both = db.roster.find(r => normName(r.name) === normName(p.name) && String(r.number) === String(p.number));
+    if (both) return both;
+    const byName = db.roster.filter(r => normName(r.name) === normName(p.name) && normName(p.name));
+    return byName.length === 1 ? byName[0] : null;
+  }
+  function mapGameToRoster(g) {
+    const idMap = {};
+    for (const p of g.players) {
+      const m = rosterMatch(p);
+      if (m && m.id !== p.id && !g.players.some(q => q.id === m.id)) idMap[p.id] = m.id;
+    }
+    if (!Object.keys(idMap).length) return;
+    g.players.forEach(p => { if (idMap[p.id]) p.id = idMap[p.id]; });
+    g.events.forEach(e => { if (idMap[e.p]) e.p = idMap[e.p]; });
+    g.undo.forEach(u => { if (u.ev && idMap[u.ev.p]) u.ev.p = idMap[u.ev.p]; });
+  }
+  function seasonOf(iso) {
+    const [y, m] = String(iso || '').split('-').map(Number);
+    if (!y) return 'Undated';
+    const start = m >= 8 ? y : y - 1; // seasons run Aug → Jul
+    return `${start}–${String(start + 1).slice(2)}`;
+  }
+  let seasonFilter = 'all', seasonMode = 'avg', seasonSort = { key: 'pts', dir: -1 };
+  const seasonList = () => [...new Set(db.games.map(g => seasonOf(g.date)))].sort().reverse();
+  function seasonGames(includeExcluded = false) {
+    if (seasonFilter !== 'all' && !seasonList().includes(seasonFilter)) seasonFilter = 'all';
+    return db.games
+      .filter(g => (includeExcluded || !g.excludeFromSeason) && (seasonFilter === 'all' || seasonOf(g.date) === seasonFilter))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.created - b.created);
+  }
+  function seasonData() {
+    const games = seasonGames();
+    const players = new Map();
+    const team = blank();
+    let oppPts = 0, oppGames = 0, w = 0, l = 0, t = 0, teamPts = 0;
+    for (const g of games) {
+      const tal = tally(g);
+      for (const p of gamePlayers(g)) {
+        const r = tal[p.id];
+        const hasStats = r && Object.values(r).some(v => v > 0);
+        if (p.hidden && !hasStats) continue;
+        const m = rosterMatch(p);
+        const key = m ? m.id : `x:${normName(p.name)}#${p.number}`;
+        let e = players.get(key);
+        if (!e) { e = { key, name: m ? m.name : p.name, number: m ? m.number : p.number, gp: 0, r: blank(), log: [] }; players.set(key, e); }
+        e.gp++;
+        const rr = r || blank();
+        for (const k in e.r) { e.r[k] += rr[k]; team[k] += rr[k]; }
+        e.log.push({ g, r: rr });
+      }
+      const sc = scores(g);
+      teamPts += sc.team;
+      if (g.events.some(e => e.p === 'opp')) {
+        oppGames++; oppPts += sc.opp;
+        if (sc.team > sc.opp) w++; else if (sc.team < sc.opp) l++; else t++;
+      }
+    }
+    return { games, players: [...players.values()], team, teamPts, oppPts, oppGames, w, l, t };
+  }
+  function seasonColumns(games) {
+    const s = db.settings;
+    const any = k => games.some(g => g.events.some(e => e.p !== 'opp' && e.s === k));
+    const show = k => s.stats[k] || any(k);
+    const misses = s.trackMisses || games.some(g => g.events.some(e => e.s === 'miss'));
+    const fgm = r => r.m2 + r.m3, fga = r => r.m2 + r.m3 + r.x2 + r.x3;
+    const cols = [];
+    const num = (h, f, extra = {}) => cols.push({ h, f, ...extra });
+    const pc = (h, m, a) => cols.push({ h, pct: true, m, a });
+    if (show('pts') || misses) num('PTS', r => r.pts, { cls: 'pts', key: 'pts' });
+    if (misses) {
+      num('FGM', fgm); num('FGA', fga); pc('FG%', fgm, fga);
+      num('3PM', r => r.m3); num('3PA', r => r.m3 + r.x3); pc('3P%', r => r.m3, r => r.m3 + r.x3);
+      num('FTM', r => r.m1); num('FTA', r => r.m1 + r.x1); pc('FT%', r => r.m1, r => r.m1 + r.x1);
+    } else if (show('pts')) {
+      num('FGM', fgm); num('3PM', r => r.m3); num('FTM', r => r.m1);
+    }
+    if (show('oreb')) num('OREB', r => r.oreb);
+    if (show('dreb')) num('DREB', r => r.dreb);
+    if (show('oreb') || show('dreb')) num('REB', r => r.oreb + r.dreb);
+    for (const k of ['ast', 'stl', 'blk', 'to', 'pf']) if (show(k)) num(STAT[k].short, r => r[k]);
+    cols.forEach(c => { c.key ||= c.h; });
+    return cols;
+  }
+  // Raw sortable value and display text for a column, in the current mode.
+  function colValue(c, r, gp) {
+    if (c.pct) { const a = c.a(r); return a ? c.m(r) / a : -1; }
+    const v = c.f(r);
+    return seasonMode === 'avg' ? (gp ? v / gp : 0) : v;
+  }
+  function colText(c, r, gp) {
+    if (c.pct) return pct(c.m(r), c.a(r));
+    const v = colValue(c, r, gp);
+    return seasonMode === 'avg' ? v.toFixed(1) : String(v);
+  }
+  const isZeroText = t => t === '0' || t === '0.0' || t === '–';
+  function sortedPlayers(d, cols) {
+    const list = [...d.players];
+    const { key, dir } = seasonSort;
+    const c = cols.find(x => x.key === key);
+    const val = e => key === 'name' ? normName(e.name) : key === 'num' ? (parseInt(e.number, 10) || 999) : key === 'gp' ? e.gp : c ? colValue(c, e.r, e.gp) : 0;
+    return list.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || numSort(a, b); });
+  }
+
+  function renderSeason() {
+    const d = seasonData();
+    const all = seasonGames(true);
+    const seasons = seasonList();
+    const cols = seasonColumns(d.games);
+    const gp = d.games.length;
+    const team = db.settings.teamName;
+    const head = (label, key, cls = '') => {
+      const on = seasonSort.key === key;
+      return `<th class="${cls}"><button class="th-sort${on ? ' on' : ''}" data-act="season-sort" data-k="${key}">${label}${on ? (seasonSort.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>`;
+    };
+    const record = d.oppGames ? `${d.w}–${d.l}${d.t ? '–' + d.t : ''}` : '—';
+    const avg = (n, g) => (g ? (n / g).toFixed(1) : '—');
+    app.innerHTML = `
+      <header class="bar">
+        <button class="icon-btn plain" data-act="go" data-to="#/" aria-label="All games">${ic('back')}</button>
+        <div class="bar-title sm">Season Stats</div>
+        <div class="bar-actions box-actions">
+          <button class="btn" data-act="season-csv" aria-label="Download CSV" title="Download CSV" ${gp ? '' : 'disabled'}>${ic('download')}<span>CSV</span></button>
+          <button class="btn" data-act="print" aria-label="Print or save PDF" title="Print or save PDF" ${gp ? '' : 'disabled'}>${ic('printer')}<span>Print</span></button>
+        </div>
+      </header>
+      <main class="page"><div class="page-inner" style="max-width:1100px">
+        <div class="box-head">
+          <div class="brand">
+            ${logoImg('xl')}
+            <div>
+              <div class="box-title">${esc(team)}</div>
+              <div class="box-sub">${seasonFilter === 'all' ? 'All games' : esc(seasonFilter) + ' season'} · ${gp} game${gp === 1 ? '' : 's'}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tiles">
+          <div class="tile"><span class="tile-val">${gp}</span><span class="tile-lbl">Games</span></div>
+          <div class="tile"><span class="tile-val">${record}</span><span class="tile-lbl">Record</span></div>
+          <div class="tile"><span class="tile-val accent">${avg(d.teamPts, gp)}</span><span class="tile-lbl">Points / game</span></div>
+          <div class="tile"><span class="tile-val">${avg(d.oppPts, d.oppGames)}</span><span class="tile-lbl">Opp points / game</span></div>
+        </div>
+
+        <div class="season-controls">
+          ${seasons.length > 1 ? `<div class="seg-ctl">
+            <button class="chip${seasonFilter === 'all' ? ' on' : ''}" data-act="season-filter" data-s="all">All</button>
+            ${seasons.map(x => `<button class="chip${seasonFilter === x ? ' on' : ''}" data-act="season-filter" data-s="${esc(x)}">${esc(x)}</button>`).join('')}
+          </div>` : ''}
+          <div class="seg-ctl">
+            <button class="chip${seasonMode === 'avg' ? ' on' : ''}" data-act="season-mode" data-m="avg">Per Game</button>
+            <button class="chip${seasonMode === 'tot' ? ' on' : ''}" data-act="season-mode" data-m="tot">Totals</button>
+          </div>
+          <button class="btn small" data-act="season-games">${ic('table')}<span>Games: ${gp} of ${all.length}</span></button>
+        </div>
+
+        ${!gp ? `<div class="empty"><span class="big">No games selected</span>Tap <b>Games</b> to choose which games count.</div>` : `
+        <div class="table-wrap"><table class="box season">
+          <thead><tr>${head('#', 'num')}${head('Player', 'name', 'name')}${head('GP', 'gp')}${cols.map(c => head(c.h, c.key)).join('')}</tr></thead>
+          <tbody>
+            ${sortedPlayers(d, cols).map(e => `<tr>
+              <td class="jn">${esc(e.number)}</td>
+              <td class="name"><button class="player-link" data-act="season-player" data-key="${esc(e.key)}">${esc(e.name || 'Player')}</button></td>
+              <td>${e.gp}</td>
+              ${cols.map(c => { const t = colText(c, e.r, e.gp); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${t}</td>`; }).join('')}
+            </tr>`).join('')}
+            <tr class="total"><td></td><td class="name">Team</td><td>${gp}</td>${cols.map(c => `<td>${colText(c, d.team, gp)}</td>`).join('')}</tr>
+          </tbody>
+        </table></div>
+        <p class="hint" style="margin:0">${seasonMode === 'avg' ? 'Per-game averages use the games each player played (GP).' : 'Season totals.'} Tap a column to sort, or a player for their game log.
+          Games from other devices are matched to your roster by name and number.</p>`}
+      </div></main>`;
+  }
+
+  function seasonGamesModal() {
+    const all = seasonGames(true).slice().reverse();
+    openModal(`
+      <h2>Games in Season Stats</h2>
+      <p class="hint" style="margin:0">Uncheck games to leave out, such as scrimmages.${seasonFilter !== 'all' ? ` Showing the ${esc(seasonFilter)} season.` : ''}</p>
+      <ul class="check-list">
+        ${all.map(g => { const sc = scores(g); return `<li><label>
+          <input type="checkbox" data-change="season-game" value="${g.id}" ${g.excludeFromSeason ? '' : 'checked'}>
+          <span>vs ${esc(g.opponent || 'Opponent')}</span>
+          <span class="cl-extra">${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))} · ${sc.team}${g.events.some(e => e.p === 'opp') ? '–' + sc.opp : ' pts'}</span>
+        </label></li>`; }).join('')}
+      </ul>
+      <div class="modal-actions"><button class="btn primary" data-act="close-modal">Done</button></div>`);
+  }
+
+  function playerLogModal(key) {
+    const d = seasonData();
+    const e = d.players.find(x => x.key === key);
+    if (!e) return;
+    const cols = seasonColumns(d.games).filter(c => !c.pct);
+    const keepMode = seasonMode; seasonMode = 'tot';
+    const rows = e.log.map(({ g, r }) => `<tr><td class="name">${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))}</td><td class="name" style="position:static">vs ${esc(g.opponent || 'Opponent')}</td>
+      ${cols.map(c => { const t = colText(c, r, 1); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${t}</td>`; }).join('')}</tr>`).join('');
+    seasonMode = 'avg';
+    const avgRow = `<tr class="total"><td class="name">Average</td><td></td>${cols.map(c => `<td>${colText(c, e.r, e.gp)}</td>`).join('')}</tr>`;
+    seasonMode = keepMode;
+    modal.classList.add('wide');
+    openModal(`
+      <h2>${numTag(e.number)} ${esc(e.name)} <span class="hint" style="font-size:15px">· ${e.gp} game${e.gp === 1 ? '' : 's'}</span></h2>
+      <div class="table-wrap"><table class="box">
+        <thead><tr><th class="name">Date</th><th class="name">Opponent</th>${cols.map(c => `<th>${c.h}</th>`).join('')}</tr></thead>
+        <tbody>${rows}${avgRow}</tbody>
+      </table></div>
+      <div class="modal-actions"><button class="btn primary" data-act="close-modal">Done</button></div>`);
+  }
+  modal.addEventListener('close', () => modal.classList.remove('wide'));
+
+  function seasonCSV() {
+    const d = seasonData();
+    const cols = seasonColumns(d.games);
+    const q = v => { const str = String(v ?? ''); return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str; };
+    const row = a => a.map(q).join(',');
+    const keepMode = seasonMode;
+    const out = [row([`${db.settings.teamName} season stats`, seasonFilter === 'all' ? 'All games' : seasonFilter, `${d.games.length} games`])];
+    if (d.oppGames) out.push(row(['Record', `${d.w}-${d.l}${d.t ? '-' + d.t : ''}`]));
+    for (const mode of ['avg', 'tot']) {
+      seasonMode = mode;
+      out.push('', row([mode === 'avg' ? 'PER GAME' : 'TOTALS']));
+      out.push(row(['#', 'Player', 'GP', ...cols.map(c => c.h)]));
+      for (const e of sortedPlayers(d, cols)) out.push(row([e.number, e.name, e.gp, ...cols.map(c => colText(c, e.r, e.gp))]));
+      out.push(row(['', 'Team', d.games.length, ...cols.map(c => colText(c, d.team, d.games.length))]));
+    }
+    seasonMode = keepMode;
+    out.push('', row(['GAMES']), row(['Date', 'Opponent', 'Team', 'Opponent score']));
+    for (const g of d.games) { const sc = scores(g); out.push(row([g.date, g.opponent, sc.team, g.events.some(e => e.p === 'opp') ? sc.opp : ''])); }
+    return out.join('\r\n');
   }
 
   // ================= Settings =================
@@ -1102,6 +1343,16 @@
 
     // box score
     'box-filter': el => { boxFilter = Number(el.dataset.n); renderBox(current()); },
+    'season-filter': el => { seasonFilter = el.dataset.s; keepScroll(renderSeason); },
+    'season-mode': el => { seasonMode = el.dataset.m; keepScroll(renderSeason); },
+    'season-sort': el => {
+      const k = el.dataset.k;
+      seasonSort = seasonSort.key === k ? { key: k, dir: -seasonSort.dir } : { key: k, dir: k === 'name' || k === 'num' ? 1 : -1 };
+      keepScroll(renderSeason);
+    },
+    'season-games': () => seasonGamesModal(),
+    'season-player': el => playerLogModal(el.dataset.key),
+    'season-csv': () => shareFile(`${slug(db.settings.teamName)}-season-${slug(seasonFilter === 'all' ? 'all-games' : seasonFilter)}.csv`, 'text/csv', seasonCSV()),
     'share-text': () => shareText(boxText(current())),
     'export-csv': () => { const g = current(); shareFile(gameFileName(g, 'csv'), 'text/csv', boxCSV(g)); },
     print: () => window.print(),
@@ -1198,6 +1449,11 @@
     if (row && el.dataset.field === 'active') {
       const p = db.roster.find(r => r.id === row.dataset.id);
       if (p) { p.active = el.checked; save(); }
+      return;
+    }
+    if (el.dataset.change === 'season-game') {
+      const g = getGame(el.value);
+      if (g) { g.excludeFromSeason = !el.checked; save(); keepScroll(renderSeason); }
       return;
     }
     if (el.dataset.change === 'toggle-player') {
