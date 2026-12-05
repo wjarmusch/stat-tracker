@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Stat Tracker">
-  <meta name="theme-color" content="#ea580c">
+  <meta name="theme-color" content="#f2f2f7">
   <title>Stat Tracker</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -22,7 +22,8 @@
   <input type="file" id="roster-input" accept=".json,.csv,.txt,application/json,text/csv,text/plain" hidden>
   <script src="app.js"></script>
   <script>
-    if ('serviceWorker' in navigator) {
+    // Offline cache only on the real site; local testing always loads fresh files.
+    if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
       window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     }
   </script>

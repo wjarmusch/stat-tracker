@@ -7,10 +7,10 @@
 
   // Order here = row order in the live grid.
   const STATS = [
-    { key: 'pts',  label: 'Points',       short: 'PTS',  kind: 'shot' },
-    { key: 'miss', label: 'Missed Shots', short: 'MISS', kind: 'miss' },
-    { key: 'oreb', label: 'Off Rebounds', short: 'OREB' },
-    { key: 'dreb', label: 'Def Rebounds', short: 'DREB' },
+    { key: 'pts',  label: 'Points',       short: 'PTS',  kind: 'shot', setting: 'Points' },
+    { key: 'miss', label: 'Missed',       short: 'MISS', kind: 'miss' },
+    { key: 'oreb', label: 'Off Reb',      short: 'OREB', setting: 'Offensive Rebounds' },
+    { key: 'dreb', label: 'Def Reb',      short: 'DREB', setting: 'Defensive Rebounds' },
     { key: 'ast',  label: 'Assists',      short: 'AST' },
     { key: 'stl',  label: 'Steals',       short: 'STL' },
     { key: 'blk',  label: 'Blocks',       short: 'BLK' },
@@ -28,10 +28,34 @@
       trackMisses: false,
       trackOpponent: false,
       periodType: 'quarters',
+      theme: 'auto',
     },
     roster: [],
     games: [],
   });
+
+  // ================= Icons (stroke icons, 24px grid) =================
+  const ICONS = {
+    back: '<path d="m15 18-6-6 6-6"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    table: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+    gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    share: '<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    printer: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    move: '<path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="M4 12h16"/>',
+    grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    sort: '<path d="M11 5h10M11 12h7M11 19h4"/><path d="m3 16 3 3 3-3M6 5v14"/>',
+  };
+  const ic = name => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
   // ================= Helpers =================
   const $ = (s, el = document) => el.querySelector(s);
@@ -48,6 +72,7 @@
     return new Date(y, m - 1, d).toLocaleDateString(undefined, opts);
   };
   const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'game';
+  const numTag = n => (n === '' || n == null ? '<small>–</small>' : `<small>#</small>${esc(n)}`);
   const pct = (m, a) => (a ? Math.round((100 * m) / a) + '%' : '–');
   const numSort = (a, b) => {
     const na = parseInt(a.number, 10), nb = parseInt(b.number, 10);
@@ -226,6 +251,7 @@
       view === 'game' ? renderGame(g) : renderBox(g);
     } else if (view === 'settings') renderSettings();
     else { view = 'games'; renderGames(); }
+    if (view !== 'game') arranging = false;
     keepAwake(view === 'game');
   }
   window.addEventListener('hashchange', route);
@@ -238,33 +264,33 @@
       <header class="bar">
         <div class="bar-title">${esc(db.settings.teamName)}</div>
         <div class="bar-actions">
-          <button class="btn" data-act="go" data-to="#/settings">Team &amp; Settings</button>
-          <button class="btn primary" data-act="new-game" ${noRoster ? 'disabled' : ''}>+ New Game</button>
+          <button class="btn" data-act="go" data-to="#/settings" aria-label="Team and settings">${ic('gear')}<span>Team &amp; Settings</span></button>
+          <button class="btn primary" data-act="new-game" ${noRoster ? 'disabled' : ''}>${ic('plus')}<span>New Game</span></button>
         </div>
       </header>
       <main class="page"><div class="page-inner">
-        ${noRoster ? `<div class="empty"><b>Welcome!</b><br>Start by adding your players.<br>
-            <span class="row-btns" style="justify-content:center">
+        ${noRoster ? `<div class="empty"><span class="big">Welcome</span>Start by adding your players.
+            <div class="row-btns">
               <button class="btn primary" data-act="go" data-to="#/settings">Set Up Roster</button>
-              <button class="btn" data-act="roster-import">Import Roster</button>
-            </span></div>` : ''}
+              <button class="btn" data-act="roster-import">${ic('upload')}<span>Import Roster</span></button>
+            </div></div>` : ''}
         ${games.length ? `<ul class="game-list">${games.map(gameRow).join('')}</ul>`
-          : noRoster ? '' : `<div class="empty">No games yet. Tap <b>+ New Game</b> to start tracking.</div>`}
+          : noRoster ? '' : `<div class="empty"><span class="big">No games yet</span>Tap <b>New Game</b> to start tracking.</div>`}
       </div></main>`;
   }
   function gameRow(g) {
     const s = scores(g);
     const score = s.hasOpp
-      ? `${s.team}–${s.opp}<small class="res-${resultOf(s)}">${resultOf(s)}</small>`
-      : `${s.team}<small>PTS</small>`;
+      ? `<span>${s.team}–${s.opp}</span><span class="badge ${resultOf(s)}">${resultOf(s)}</span>`
+      : `<span>${s.team}</span><span class="lbl">pts</span>`;
     return `<li class="game-card">
       <button class="game-open" data-act="go" data-to="#/game/${g.id}">
         <div class="gc-opp">vs ${esc(g.opponent || 'Opponent')}</div>
         <div class="gc-date">${esc(fmtDate(g.date))}</div>
         <div class="gc-score">${score}</div>
       </button>
-      <button class="btn small" data-act="go" data-to="#/box/${g.id}">Box Score</button>
-      <button class="btn small danger" data-act="delete-game" data-id="${g.id}" aria-label="Delete game">Delete</button>
+      <button class="icon-btn" data-act="go" data-to="#/box/${g.id}" aria-label="Box score" title="Box score">${ic('table')}</button>
+      <button class="icon-btn plain danger" data-act="delete-game" data-id="${g.id}" aria-label="Delete game" title="Delete game">${ic('trash')}</button>
     </li>`;
   }
 
@@ -280,7 +306,7 @@
             <ul class="check-list">
               ${players.map(p => `<li><label>
                 <input type="checkbox" name="p" value="${p.id}" ${p.active !== false ? 'checked' : ''}>
-                <span class="cl-num">${esc(p.number)}</span><span>${esc(p.name || 'Player')}</span>
+                <span class="cl-num">${numTag(p.number)}</span><span>${esc(p.name || 'Player')}</span>
               </label></li>`).join('')}
             </ul>
           </div>
@@ -320,25 +346,31 @@
     app.innerHTML = `
       <header class="bar game-bar">
         <div class="gb-left">
-          <button class="btn ghost" data-act="go" data-to="#/">‹ Games</button>
+          <button class="icon-btn plain" data-act="go" data-to="#/" aria-label="All games">${ic('back')}</button>
           <div class="matchup">
             <div class="mu-opp">vs ${esc(g.opponent || 'Opponent')}</div>
             <div class="mu-date">${esc(fmtDate(g.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</div>
           </div>
         </div>
-        <div class="gb-score" id="scorebox"></div>
-        <div class="gb-periods" id="periods"></div>
+        ${arranging ? `
+        <div class="arrange-hint">Drag a player's name left or right to move them.</div>
         <div class="gb-actions">
-          <button class="btn" data-act="undo" id="undo-btn">↶ Undo</button>
-          <button class="btn" data-act="players">Players</button>
-          <button class="btn primary" data-act="go" data-to="#/box/${g.id}">Box Score</button>
-        </div>
+          <button class="btn primary" data-act="arrange">${ic('check')}<span>Done</span></button>
+        </div>` : `
+        <div class="gb-score" id="scorebox"></div>
+        <div class="gb-periods seg-ctl" id="periods"></div>
+        <div class="gb-actions">
+          <button class="btn" data-act="undo" id="undo-btn" aria-label="Undo">${ic('undo')}<span>Undo</span></button>
+          <button class="btn" data-act="players" aria-label="Players">${ic('users')}<span>Players</span></button>
+          <button class="btn" data-act="arrange" aria-label="Arrange players" title="Arrange players">${ic('move')}<span>Arrange</span></button>
+          <button class="btn primary" data-act="go" data-to="#/box/${g.id}">${ic('table')}<span>Box Score</span></button>
+        </div>`}
       </header>
       <div class="gridwrap" id="gridwrap">
         ${!players.length
-          ? `<div class="page"><div class="empty">No players showing. Tap <b>Players</b> to choose who's playing.</div></div>`
+          ? `<div class="page"><div class="empty"><span class="big">No players showing</span>Tap <b>Players</b> to choose who's playing.</div></div>`
           : !rows.length
-            ? `<div class="page"><div class="empty">All stats are hidden. Turn some on in <b>Team &amp; Settings</b>.</div></div>`
+            ? `<div class="page"><div class="empty"><span class="big">All stats are hidden</span>Turn some on in <b>Team &amp; Settings</b>.</div></div>`
             : gridHTML(players, rows)}
       </div>`;
     if (prevScroll) { $('#gridwrap').scrollLeft = prevScroll[0]; $('#gridwrap').scrollTop = prevScroll[1]; }
@@ -347,31 +379,32 @@
   function gridHTML(players, rows) {
     const cols = `var(--lw) repeat(${players.length}, minmax(var(--cw), 1fr))`;
     const trs = ['var(--hh)', ...rows.map(s => (s.kind ? 'minmax(var(--rh-pts), 1.7fr)' : 'minmax(var(--rh), 1fr)'))].join(' ');
-    let h = `<div class="grid" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
-    h += `<div class="corner" id="corner"></div>`;
-    players.forEach((p, i) => {
-      h += `<div class="ph${i % 2 ? ' alt' : ''}"><span class="ph-num">${esc(p.number === '' ? '–' : p.number)}</span><span class="ph-name">${esc(p.name || 'Player')}</span></div>`;
+    let h = `<div class="grid${arranging ? ' arranging' : ''}" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
+    h += `<div class="corner"><span id="corner"></span></div>`;
+    players.forEach(p => {
+      h += `<div class="ph" data-pid="${p.id}"><span class="ph-grip">${ic('grip')}</span><span class="ph-num">${numTag(p.number)}</span><span class="ph-name">${esc(p.name || 'Player')}</span></div>`;
     });
     for (const s of rows) {
       h += `<div class="rl"><span class="rl-long">${s.label}</span><span class="rl-short">${s.short}</span></div>`;
-      players.forEach((p, i) => { h += cellHTML(p, s, i % 2 ? ' alt' : ''); });
+      players.forEach(p => { h += cellHTML(p, s); });
     }
     return h + '</div>';
   }
-  function cellHTML(p, s, alt) {
+  function cellHTML(p, s) {
     const k = `${p.id}:${s.key}`;
     if (s.kind) {
       const miss = s.kind === 'miss';
-      const lbl = v => (miss ? '✗' + (v === 1 ? 'FT' : v) : '+' + v);
-      return `<div class="cell shot${miss ? ' miss' : ''}${alt}" data-pid="${p.id}" data-stat="${s.key}">
-        <div class="shot-left"><span class="val" data-k="${k}">0</span><button class="minus" data-act="minus" aria-label="Remove last">−</button></div>
-        <div class="shot-btns">${[1, 2, 3].map(v => `<button class="plus" data-act="add" data-v="${v}">${lbl(v)}</button>`).join('')}</div>
+      const lbl = v => (miss ? (v === 1 ? 'FT' : v + 'PT') : '+' + v);
+      const aria = v => (miss ? `Missed ${v === 1 ? 'free throw' : v + '-pointer'}` : `Add ${v} point${v > 1 ? 's' : ''}`);
+      return `<div class="cell shot${miss ? ' miss' : ''}" data-pid="${p.id}" data-stat="${s.key}">
+        <div class="shot-left"><span class="val" data-k="${k}"></span><button class="minus" data-act="minus" aria-label="Remove last">${ic('minus')}</button></div>
+        <div class="shot-btns">${[1, 2, 3].map(v => `<button class="plus" data-act="add" data-v="${v}" aria-label="${aria(v)}">${lbl(v)}</button>`).join('')}</div>
       </div>`;
     }
-    return `<div class="cell count${alt}" data-pid="${p.id}" data-stat="${s.key}">
-      <button class="minus" data-act="minus" aria-label="Remove one">−</button>
-      <span class="val" data-k="${k}">0</span>
-      <button class="plus" data-act="add" data-v="1" aria-label="Add one">+</button>
+    return `<div class="cell count" data-pid="${p.id}" data-stat="${s.key}">
+      <button class="minus" data-act="minus" aria-label="Remove one">${ic('minus')}</button>
+      <span class="val" data-k="${k}"></span>
+      <button class="plus" data-act="add" data-v="1" aria-label="Add one">${ic('plus')}</button>
     </div>`;
   }
   function updateGame(g) {
@@ -379,31 +412,147 @@
     for (const el of $$('.val[data-k]')) {
       const [pid, stat] = el.dataset.k.split(':');
       const v = valueFor(t[pid], stat);
-      el.textContent = v;
+      const prev = el.textContent;
+      if (prev !== String(v)) {
+        el.textContent = v;
+        el.classList.toggle('zero', v === 0);
+        if (prev !== '' && v > Number(prev)) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+      }
       const cell = el.closest('.cell');
       cell.querySelector('.minus').disabled = v === 0;
       if (stat === 'pf') { cell.classList.toggle('pf-warn', v === 4); cell.classList.toggle('pf-out', v >= 5); }
     }
+    const corner = $('#corner');
+    if (corner) corner.textContent = periodLabel(g, g.period);
+    if (arranging) return;
     const s = scores(g);
     $('#scorebox').innerHTML = `
-      <div class="sc team"><span class="sc-name">${esc(db.settings.teamName)}</span><span class="sc-val">${s.team}</span></div>
-      ${db.settings.trackOpponent ? `<div class="sc opp"><span class="sc-name">${esc(g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span>
-        <div class="opp-btns">
-          <button class="m" data-act="opp-minus" ${s.opp ? '' : 'disabled'} aria-label="Remove last opponent basket">−</button>
+      <div class="sb">
+        <div class="sc team"><span class="sc-name">${esc(db.settings.teamName)}</span><span class="sc-val">${s.team}</span></div>
+        ${db.settings.trackOpponent ? `<span class="sb-dash"></span>
+        <div class="sc opp"><span class="sc-name">${esc(g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span></div>` : ''}
+      </div>
+      ${db.settings.trackOpponent ? `<div class="opp-btns" aria-label="Opponent score">
+          <button data-act="opp-minus" ${s.opp ? '' : 'disabled'} aria-label="Remove last opponent basket">${ic('minus')}</button>
           <button data-act="opp-add" data-v="1">+1</button><button data-act="opp-add" data-v="2">+2</button><button data-act="opp-add" data-v="3">+3</button>
-        </div></div>` : ''}`;
+        </div>` : ''}`;
     let ph = '';
     for (let n = 1; n <= g.numPeriods; n++) {
       ph += `<button class="chip${n === g.period ? ' on' : ''}" data-act="period" data-n="${n}">${periodLabel(g, n)}</button>`;
     }
     const lastIsEmptyOT = g.numPeriods > regPeriods(g) && !g.events.some(e => e.q === g.numPeriods);
-    if (lastIsEmptyOT) ph += `<button class="chip x" data-act="remove-ot" aria-label="Remove last overtime">✕</button>`;
-    if (g.period === g.numPeriods) ph += `<button class="chip add" data-act="add-ot">+OT</button>`;
+    if (lastIsEmptyOT) ph += `<button class="chip x" data-act="remove-ot" aria-label="Remove last overtime">${ic('x')}</button>`;
+    if (g.period === g.numPeriods) ph += `<button class="chip add" data-act="add-ot">+ OT</button>`;
     $('#periods').innerHTML = ph;
-    const corner = $('#corner');
-    if (corner) corner.textContent = periodLabel(g, g.period);
     $('#undo-btn').disabled = !g.undo.length && !g.events.length;
   }
+
+  // ----- Arrange mode: drag player columns to reorder -----
+  let arranging = false;
+  // Generic pointer-driven drag-to-reorder. `groups[i]` = elements that move together as slot i.
+  function dragSort(e, groups, from, axis, scroller, onDrop) {
+    const H = axis === 'x';
+    const client = ev => (H ? ev.clientX : ev.clientY);
+    const scroll = () => (H ? scroller.scrollLeft : scroller.scrollTop);
+    const sRect = scroller.getBoundingClientRect();
+    const s0 = scroll();
+    const rects = groups.map(g => g[0].getBoundingClientRect());
+    const centers = rects.map(r => (H ? r.left + r.width / 2 : r.top + r.height / 2) + s0);
+    const step = groups.length > 1 ? Math.abs(centers[1] - centers[0]) : 0;
+    const start = client(e) + s0;
+    let last = client(e), to = from, raf = 0;
+    const set = (i, px, anim) => groups[i].forEach(el => {
+      el.style.transition = anim ? 'transform .22s cubic-bezier(.2,.8,.2,1)' : 'none';
+      el.style.transform = px ? `translate${H ? 'X' : 'Y'}(${px}px)` : '';
+    });
+    groups[from].forEach(el => el.classList.add('dragging'));
+    document.body.classList.add('is-dragging');
+    function update() {
+      const d = last + scroll() - start;
+      set(from, d, false);
+      const c = centers[from] + d;
+      let t = from, best = Infinity;
+      centers.forEach((cc, i) => { const dd = Math.abs(cc - c); if (dd < best) { best = dd; t = i; } });
+      if (t !== to) {
+        to = t;
+        groups.forEach((_, i) => {
+          if (i === from) return;
+          let sh = 0;
+          if (from < to && i > from && i <= to) sh = -step;
+          if (from > to && i >= to && i < from) sh = step;
+          set(i, sh, true);
+        });
+      }
+    }
+    function tick() {
+      const lo = H ? sRect.left : sRect.top, hi = H ? sRect.right : sRect.bottom;
+      const v = last < lo + 56 ? -12 : last > hi - 56 ? 12 : 0;
+      if (v) { if (H) scroller.scrollLeft += v; else scroller.scrollTop += v; update(); }
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+    const move = ev => { if (ev.pointerId !== e.pointerId) return; ev.preventDefault(); last = client(ev); update(); };
+    const end = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      document.body.classList.remove('is-dragging');
+      groups.flat().forEach(el => { el.style.transform = ''; el.style.transition = ''; el.classList.remove('dragging'); });
+      onDrop(from, ev.type === 'pointerup' ? to : from);
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+  const moveItem = (arr, from, to) => { const a = [...arr]; const [m] = a.splice(from, 1); a.splice(to, 0, m); return a; };
+  // Keep the roster in the same relative order as a game's players (so new games use it too).
+  function syncRosterOrder(ids) {
+    const inList = new Set(ids);
+    const byId = Object.fromEntries(db.roster.map(r => [r.id, r]));
+    const queue = ids.filter(id => byId[id]);
+    db.roster = db.roster.map(r => (inList.has(r.id) ? byId[queue.shift()] : r));
+  }
+  function startColumnDrag(e, ph) {
+    const g = current();
+    const heads = $$('.grid .ph[data-pid]');
+    const ids = heads.map(h => h.dataset.pid);
+    const groups = ids.map(id => $$(`.grid [data-pid="${id}"]`));
+    dragSort(e, groups, ids.indexOf(ph.dataset.pid), 'x', $('#gridwrap'), (from, to) => {
+      if (from === to) return;
+      const newVisible = moveItem(ids, from, to);
+      const vis = new Set(newVisible);
+      const queue = [...newVisible];
+      const byId = Object.fromEntries(g.players.map(p => [p.id, p]));
+      g.players = g.players.map(p => (vis.has(p.id) ? byId[queue.shift()] : p));
+      syncRosterOrder(g.players.map(p => p.id));
+      save();
+      renderGame(g);
+    });
+  }
+  function startRosterDrag(e, row) {
+    const rows = $$('.roster-row');
+    const groups = rows.map(r => [r]);
+    dragSort(e, groups, rows.indexOf(row), 'y', $('.page'), (from, to) => {
+      if (from === to) return;
+      db.roster = moveItem(db.roster, from, to);
+      save();
+      const top = $('.page').scrollTop;
+      renderSettings();
+      $('.page').scrollTop = top;
+    });
+  }
+  document.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    if (view === 'game' && arranging) {
+      const ph = e.target.closest('.grid .ph[data-pid]');
+      if (ph) { e.preventDefault(); startColumnDrag(e, ph); }
+    } else if (view === 'settings') {
+      const handle = e.target.closest('.drag-handle');
+      if (handle) { e.preventDefault(); startRosterDrag(e, handle.closest('.roster-row')); }
+    }
+  });
   function flash(cell) {
     if (!cell) return;
     cell.classList.remove('flash');
@@ -427,7 +576,7 @@
           const has = r && Object.values(r).some(v => v > 0);
           return `<li><label>
             <input type="checkbox" data-change="toggle-player" value="${p.id}" ${p.hidden ? '' : 'checked'}>
-            <span class="cl-num">${esc(p.number)}</span><span>${esc(p.name || 'Player')}</span>
+            <span class="cl-num">${numTag(p.number)}</span><span>${esc(p.name || 'Player')}</span>
             ${has ? `<span class="cl-extra">${r.pts} pts</span>` : ''}
           </label></li>`;
         }).join('')}
@@ -489,13 +638,13 @@
     const filterLabel = boxFilter ? periodLabel(g, boxFilter) : 'Full Game';
     app.innerHTML = `
       <header class="bar">
-        <button class="btn ghost" data-act="go" data-to="#/game/${g.id}">‹ Back to Game</button>
-        <div class="bar-title" style="font-size:17px">Box Score</div>
+        <button class="icon-btn plain" data-act="go" data-to="#/game/${g.id}" aria-label="Back to game">${ic('back')}</button>
+        <div class="bar-title sm">Box Score</div>
         <div class="bar-actions box-actions">
-          <button class="btn" data-act="share-text">Share Text</button>
-          <button class="btn" data-act="export-csv">CSV</button>
-          <button class="btn" data-act="print">Print / PDF</button>
-          <button class="btn" data-act="export-game">Send Game File</button>
+          <button class="btn" data-act="share-text" aria-label="Share as text" title="Share as text">${ic('share')}<span>Share</span></button>
+          <button class="btn" data-act="export-csv" aria-label="Download CSV" title="Download CSV">${ic('download')}<span>CSV</span></button>
+          <button class="btn" data-act="print" aria-label="Print or save PDF" title="Print or save PDF">${ic('printer')}<span>Print</span></button>
+          <button class="btn" data-act="export-game" aria-label="Send game file" title="Send game file to another device">${ic('file')}<span>Game File</span></button>
         </div>
       </header>
       <main class="page"><div class="page-inner" style="max-width:1100px">
@@ -504,27 +653,29 @@
             <div class="box-title">${esc(team)} vs ${esc(g.opponent || 'Opponent')}</div>
             <div class="box-sub">${esc(fmtDate(g.date))}</div>
           </div>
-          <div class="final">${s.hasOpp ? `${s.team} – ${s.opp} <span class="res-${resultOf(s)}">${resultOf(s)}</span>` : `${s.team} PTS`}</div>
+          <div class="final">${s.hasOpp
+            ? `<span>${s.team}</span><span class="dash">–</span><span>${s.opp}</span><span class="badge ${resultOf(s)}">${resultOf(s)}</span>`
+            : `<span>${s.team}</span><span class="lbl">pts</span>`}</div>
         </div>
 
         <div class="table-wrap"><table class="box">
           <thead><tr><th class="name">Team</th>${ps.map(p => `<th>${p.label}</th>`).join('')}<th>Total</th></tr></thead>
           <tbody>
-            <tr><td class="name"><b>${esc(team)}</b></td>${ps.map(p => `<td>${p.team}</td>`).join('')}<td class="pts">${s.team}</td></tr>
-            ${s.hasOpp ? `<tr><td class="name"><b>${esc(g.opponent || 'Opponent')}</b></td>${ps.map(p => `<td>${p.opp}</td>`).join('')}<td><b>${s.opp}</b></td></tr>` : ''}
+            <tr><td class="name">${esc(team)}</td>${ps.map(p => `<td>${p.team}</td>`).join('')}<td class="pts">${s.team}</td></tr>
+            ${s.hasOpp ? `<tr><td class="name">${esc(g.opponent || 'Opponent')}</td>${ps.map(p => `<td>${p.opp}</td>`).join('')}<td><b>${s.opp}</b></td></tr>` : ''}
           </tbody>
         </table></div>
 
-        <div class="filter-chips">
+        <div class="filter-chips seg-ctl">
           <button class="chip${boxFilter === 0 ? ' on' : ''}" data-act="box-filter" data-n="0">Full Game</button>
           ${ps.map((p, i) => `<button class="chip${boxFilter === i + 1 ? ' on' : ''}" data-act="box-filter" data-n="${i + 1}">${p.label}</button>`).join('')}
         </div>
 
         <div class="table-wrap"><table class="box">
-          <thead><tr><th>#</th><th class="name">Player · ${esc(filterLabel)}</th>${cols.map(c => `<th${c.title ? ` title="${c.title}"` : ''}>${c.h}</th>`).join('')}</tr></thead>
+          <thead><tr><th></th><th class="name">Player · ${esc(filterLabel)}</th>${cols.map(c => `<th${c.title ? ` title="${c.title}"` : ''}>${c.h}</th>`).join('')}</tr></thead>
           <tbody>
-            ${players.map(p => `<tr><td class="num">${esc(p.number)}</td><td class="name">${esc(p.name || 'Player')}</td>
-              ${cols.map(c => `<td${c.cls ? ` class="${c.cls}"` : ''}>${c.f(p.r)}</td>`).join('')}</tr>`).join('')}
+            ${players.map(p => `<tr><td class="jn">${esc(p.number)}</td><td class="name">${esc(p.name || 'Player')}</td>
+              ${cols.map(c => { const v = c.f(p.r); const z = v === 0 || v === '–' || v === '0-0'; return `<td class="${c.cls && !z ? c.cls : ''}${z ? ' z' : ''}">${v}</td>`; }).join('')}</tr>`).join('')}
             <tr class="total"><td></td><td class="name">Team</td>${cols.map(c => `<td>${c.f(total)}</td>`).join('')}</tr>
           </tbody>
         </table></div>
@@ -636,6 +787,7 @@
       if (!confirm(`Replace ALL data on this device with this backup (${n} game${n === 1 ? '' : 's'})? This can't be undone.`)) return;
       db = migrate(data.data);
       save();
+      applyTheme();
       toast('Backup restored');
       location.hash = '#/';
       route();
@@ -747,7 +899,7 @@
     const full = db.roster.length >= MAX_PLAYERS;
     app.innerHTML = `
       <header class="bar">
-        <div class="bar-title" style="font-size:17px">Team &amp; Settings
+        <div class="bar-title sm">Team &amp; Settings
           <span id="saved-ind" class="saved-ind">Saves automatically</span></div>
         <button class="btn primary" data-act="settings-done">Done</button>
       </header>
@@ -757,21 +909,22 @@
         </section>
 
         <section class="card">
-          <h2>Roster <span class="hint">(${db.roster.length}/${MAX_PLAYERS})</span></h2>
-          <p class="hint">Inactive players start unchecked when you create a new game. You can show or hide anyone during a game with <b>Players</b>.</p>
+          <h2>Roster <span class="count">${db.roster.length} of ${MAX_PLAYERS}</span></h2>
+          <p class="hint">Drag ${ic('grip').replace('class="ic"', 'class="ic" style="display:inline;width:14px;height:14px;vertical-align:-2px"')} to set the order players appear in games. Inactive players start unchecked when you create a new game.</p>
           <ul class="roster">
             ${db.roster.map(p => `<li class="roster-row" data-id="${p.id}">
+              <span class="drag-handle" aria-label="Drag to reorder" title="Drag to reorder">${ic('grip')}</span>
               <input type="text" class="r-num" data-field="number" value="${esc(p.number)}" placeholder="#" inputmode="numeric" maxlength="3" aria-label="Number">
               <input type="text" class="r-name" data-field="name" value="${esc(p.name)}" placeholder="Player name" autocomplete="off" aria-label="Name">
-              <label class="r-active"><input type="checkbox" data-field="active" ${p.active !== false ? 'checked' : ''}> Active</label>
-              <button class="icon-btn" data-act="del-player" aria-label="Remove player">✕</button>
+              <label class="r-active"><span>Active</span><input type="checkbox" data-field="active" ${p.active !== false ? 'checked' : ''} aria-label="Active"></label>
+              <button class="icon-btn plain danger" data-act="del-player" aria-label="Remove player">${ic('x')}</button>
             </li>`).join('')}
           </ul>
           <div class="row-btns">
-            <button class="btn primary" data-act="add-player" ${full ? 'disabled' : ''}>+ Add Player</button>
-            ${db.roster.length > 1 ? `<button class="btn" data-act="sort-roster">Sort by Number</button>` : ''}
-            <button class="btn" data-act="roster-import">Import Roster</button>
-            ${db.roster.length ? `<button class="btn" data-act="roster-export">Export Roster</button>` : ''}
+            <button class="btn primary" data-act="add-player" ${full ? 'disabled' : ''}>${ic('plus')}<span>Add Player</span></button>
+            ${db.roster.length > 1 ? `<button class="btn" data-act="sort-roster">${ic('sort')}<span>Sort by Number</span></button>` : ''}
+            <button class="btn" data-act="roster-import">${ic('upload')}<span>Import</span></button>
+            ${db.roster.length ? `<button class="btn" data-act="roster-export">${ic('share')}<span>Export</span></button>` : ''}
           </div>
         </section>
 
@@ -779,7 +932,7 @@
           <h2>Stats to Track</h2>
           <p class="hint">Hidden stats are removed from the game screen. Stats already recorded still show in the box score.</p>
           <div class="toggle-list">
-            ${TOGGLEABLE.map(k => `<label class="toggle"><span>${STAT[k].label}</span>
+            ${TOGGLEABLE.map(k => `<label class="toggle"><span>${STAT[k].setting || STAT[k].label}</span>
               <input type="checkbox" data-setting="stats.${k}" ${s.stats[k] ? 'checked' : ''}></label>`).join('')}
           </div>
         </section>
@@ -787,7 +940,7 @@
         <section class="card">
           <h2>Game Options</h2>
           <div class="toggle-list">
-            <label class="toggle"><span>Track missed shots<small>Adds a Missed Shots row (FT, 2, 3) for shooting percentages.</small></span>
+            <label class="toggle"><span>Track missed shots<small>Adds a Missed row (FT, 2PT, 3PT) for shooting percentages.</small></span>
               <input type="checkbox" data-setting="trackMisses" ${s.trackMisses ? 'checked' : ''}></label>
             <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with +1 / +2 / +3 buttons.</small></span>
               <input type="checkbox" data-setting="trackOpponent" ${s.trackOpponent ? 'checked' : ''}></label>
@@ -796,6 +949,10 @@
                 <label><input type="radio" name="pt" data-setting="periodType" value="quarters" ${s.periodType !== 'halves' ? 'checked' : ''}>Quarters</label>
                 <label><input type="radio" name="pt" data-setting="periodType" value="halves" ${s.periodType === 'halves' ? 'checked' : ''}>Halves</label>
               </span></div>
+            <div class="toggle"><span>Appearance<small>Auto follows your device's light/dark setting.</small></span>
+              <span class="seg">
+                ${['auto', 'light', 'dark'].map(t => `<label><input type="radio" name="theme" data-setting="theme" value="${t}" ${(s.theme || 'auto') === t ? 'checked' : ''}>${t[0].toUpperCase() + t.slice(1)}</label>`).join('')}
+              </span></div>
           </div>
         </section>
 
@@ -803,14 +960,14 @@
           <h2>Backup &amp; Transfer</h2>
           <p class="hint">Data is saved on this device only. To move games to another iPad or iPhone, send a backup (or a single game from its box score) and import it there.</p>
           <div class="row-btns">
-            <button class="btn" data-act="export-backup">Export Backup</button>
-            <button class="btn" data-act="import">Import Game or Backup</button>
-            <button class="btn danger" data-act="erase-all">Erase All Data</button>
+            <button class="btn" data-act="export-backup">${ic('share')}<span>Export Backup</span></button>
+            <button class="btn" data-act="import">${ic('upload')}<span>Import Game or Backup</span></button>
+            <button class="btn danger" data-act="erase-all">${ic('trash')}<span>Erase All Data</span></button>
           </div>
         </section>
 
         <div class="settings-done">
-          <p class="hint" style="margin:0">✓ Changes save automatically as you type.</p>
+          <p class="hint" style="margin:0">Changes save automatically as you type.</p>
           <button class="btn primary block" data-act="settings-done">${doneLabel()}</button>
         </div>
       </div></main>`;
@@ -887,6 +1044,11 @@
       g.numPeriods -= 1; g.period = Math.min(g.period, g.numPeriods); save(); updateGame(g);
     },
     players: () => playersModal(current()),
+    arrange: () => {
+      arranging = !arranging;
+      renderGame(current());
+      if (arranging) toast("Drag a player's name to move them");
+    },
 
     // box score
     'box-filter': el => { boxFilter = Number(el.dataset.n); renderBox(current()); },
@@ -920,7 +1082,7 @@
     'erase-all': () => {
       if (!confirm('Erase ALL games, roster and settings on this device? Export a backup first if you want to keep anything.')) return;
       if (!confirm('Are you sure? This cannot be undone.')) return;
-      db = defaults(); save(); location.hash = '#/'; route();
+      db = defaults(); save(); applyTheme(); location.hash = '#/'; route();
     },
   };
 
@@ -958,6 +1120,7 @@
     const el = e.target;
     if (el.dataset.setting && el.dataset.setting !== 'teamName') {
       setSetting(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value);
+      if (el.dataset.setting === 'theme') applyTheme();
       return;
     }
     if (el.dataset.setting === 'teamName') {
@@ -990,5 +1153,16 @@
     }
   });
 
+  function applyTheme() {
+    const t = db.settings.theme || 'auto';
+    const root = document.documentElement;
+    if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
+    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#0c0d10' : '#f2f2f7';
+  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+
+  applyTheme();
   route();
 })();
