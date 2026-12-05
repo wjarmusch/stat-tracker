@@ -29,6 +29,9 @@
       trackOpponent: false,
       periodType: 'quarters',
       theme: 'auto',
+      accent: '',     // team color (hex); '' = default orange
+      logo: '',       // data URL
+      logoColor: '',  // main color found in the logo
     },
     roster: [],
     games: [],
@@ -262,7 +265,7 @@
     const noRoster = db.roster.length === 0;
     app.innerHTML = `
       <header class="bar">
-        <div class="bar-title">${esc(db.settings.teamName)}</div>
+        <div class="bar-title brand">${logoImg('lg')}<span>${esc(db.settings.teamName)}</span></div>
         <div class="bar-actions">
           <button class="btn" data-act="go" data-to="#/settings" aria-label="Team and settings">${ic('gear')}<span>Team &amp; Settings</span></button>
           <button class="btn primary" data-act="new-game" ${noRoster ? 'disabled' : ''}>${ic('plus')}<span>New Game</span></button>
@@ -428,7 +431,7 @@
     const s = scores(g);
     $('#scorebox').innerHTML = `
       <div class="sb">
-        <div class="sc team"><span class="sc-name">${esc(db.settings.teamName)}</span><span class="sc-val">${s.team}</span></div>
+        ${logoImg('sm')}<div class="sc team"><span class="sc-name">${esc(db.settings.teamName)}</span><span class="sc-val">${s.team}</span></div>
         ${db.settings.trackOpponent ? `<span class="sb-dash"></span>
         <div class="sc opp"><span class="sc-name">${esc(g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span></div>` : ''}
       </div>
@@ -649,9 +652,12 @@
       </header>
       <main class="page"><div class="page-inner" style="max-width:1100px">
         <div class="box-head">
-          <div>
-            <div class="box-title">${esc(team)} vs ${esc(g.opponent || 'Opponent')}</div>
-            <div class="box-sub">${esc(fmtDate(g.date))}</div>
+          <div class="brand">
+            ${logoImg('xl')}
+            <div>
+              <div class="box-title">${esc(team)} vs ${esc(g.opponent || 'Opponent')}</div>
+              <div class="box-sub">${esc(fmtDate(g.date))}</div>
+            </div>
           </div>
           <div class="final">${s.hasOpp
             ? `<span>${s.team}</span><span class="dash">–</span><span>${s.opp}</span><span class="badge ${resultOf(s)}">${resultOf(s)}</span>`
@@ -781,13 +787,14 @@
       location.hash = '#/box/' + g.id;
       route();
     } else if (data && data.type === 'bstat-roster' && Array.isArray(data.players)) {
-      rosterImportModal(rosterFileToText(data), data.teamName);
+      rosterImportModal(rosterFileToText(data), brandFrom(data));
     } else if (data && data.type === 'bstat-backup' && data.data) {
       const n = (data.data.games || []).length;
       if (!confirm(`Replace ALL data on this device with this backup (${n} game${n === 1 ? '' : 's'})? This can't be undone.`)) return;
       db = migrate(data.data);
       save();
       applyTheme();
+      applyTeamColors();
       toast('Backup restored');
       location.hash = '#/';
       route();
@@ -812,16 +819,27 @@
     return out;
   }
   const rosterFileToText = data => (data.players || []).map(p => `${p.number ?? ''} ${p.name ?? ''}`.trim()).join('\n');
-  function rosterImportModal(prefill = '', fileTeamName = '') {
+  // Team name / color / logo carried in a roster or backup file.
+  function brandFrom(data) {
+    const src = data.type === 'bstat-backup' ? data.data?.settings || {} : data;
+    const b = { teamName: src.teamName || data.team || '', accent: src.accent || '', logo: src.logo || '', logoColor: src.logoColor || '' };
+    const s = db.settings;
+    const differs = (b.teamName && b.teamName !== s.teamName) || (b.accent && b.accent !== s.accent) || (b.logo && b.logo !== s.logo);
+    return differs ? b : null;
+  }
+  let pendingBrand = null;
+  function rosterImportModal(prefill = '', brand = null) {
     const hasRoster = db.roster.length > 0;
+    pendingBrand = brand;
+    const what = brand ? [brand.teamName && `team name “${esc(brand.teamName)}”`, brand.accent && 'team color', brand.logo && 'logo'].filter(Boolean) : [];
     openModal(`
       <h2>Import Roster</h2>
       <p class="hint" style="margin:0">Paste one player per line with number and name, such as <b>23 Jordan</b> or <b>23, Jordan Smith</b>.
         You can also load a roster file, CSV or text file.</p>
       <textarea id="roster-text" rows="8" placeholder="3 Jordan&#10;5 Ava&#10;10 Marcus" autocapitalize="words" autocomplete="off">${esc(prefill)}</textarea>
       <div id="roster-preview" class="hint" style="margin:0"></div>
-      ${fileTeamName ? `<label class="toggle" style="padding:0;border:0"><span>Use team name “${esc(fileTeamName)}”</span>
-        <input type="checkbox" id="roster-team" value="${esc(fileTeamName)}" ${db.settings.teamName === 'My Team' ? 'checked' : ''}></label>` : ''}
+      ${what.length ? `<label class="toggle" style="padding:0;border:0"><span>Also use this file's ${what.join(', ').replace(/, ([^,]*)$/, ' and $1')}</span>
+        <input type="checkbox" id="roster-team" ${db.settings.teamName === 'My Team' ? 'checked' : ''}></label>` : ''}
       ${hasRoster ? `<span class="seg">
           <label><input type="radio" name="rmode" value="replace" checked>Replace roster</label>
           <label><input type="radio" name="rmode" value="add">Add to roster</label>
@@ -851,16 +869,16 @@
     const text = await file.text();
     let data = null;
     try { data = JSON.parse(text); } catch { /* plain text / CSV */ }
-    let lines = text, team = '';
+    let lines = text, brand = null;
     if (data && typeof data === 'object') {
       const players = data.type === 'bstat-roster' ? data.players
         : data.type === 'bstat-backup' ? data.data?.roster
         : data.type === 'bstat-game' ? data.game?.players : null;
       if (!Array.isArray(players)) { alert("That file doesn't contain a roster."); return; }
       lines = rosterFileToText({ players });
-      team = data.teamName || data.data?.settings?.teamName || data.team || '';
+      brand = brandFrom(data);
     }
-    rosterImportModal(lines, team && team !== db.settings.teamName ? team : '');
+    rosterImportModal(lines, brand);
   }
   function applyRosterImport() {
     const list = parseRosterText($('#roster-text').value);
@@ -878,8 +896,11 @@
       next.push(match ? { ...match, number: p.number, name: p.name } : { id: uid(), name: p.name, number: p.number, active: true });
     }
     db.roster = next;
-    const team = $('#roster-team');
-    if (team && team.checked) db.settings.teamName = team.value;
+    const useBrand = $('#roster-team');
+    if (useBrand && useBrand.checked && pendingBrand) {
+      for (const k of ['teamName', 'accent', 'logo', 'logoColor']) if (pendingBrand[k]) db.settings[k] = pendingBrand[k];
+      applyTeamColors();
+    }
     save();
     closeModal();
     route();
@@ -888,6 +909,7 @@
   function exportRoster() {
     const payload = {
       type: 'bstat-roster', version: 1, exported: new Date().toISOString(), teamName: db.settings.teamName,
+      accent: db.settings.accent || '', logo: db.settings.logo || '', logoColor: db.settings.logoColor || '',
       players: db.roster.map(r => ({ number: r.number, name: r.name, active: r.active !== false })),
     };
     shareFile(`${slug(db.settings.teamName)}-roster.json`, 'application/json', JSON.stringify(payload, null, 1));
@@ -904,8 +926,23 @@
         <button class="btn primary" data-act="settings-done">Done</button>
       </header>
       <main class="page"><div class="page-inner">
-        <section class="card">
-          <label class="field">Team name <input type="text" data-setting="teamName" value="${esc(s.teamName)}" autocomplete="off"></label>
+        <section class="card team-card">
+          <div class="team-id">
+            <div class="logo-slot">${s.logo ? `<img src="${s.logo}" alt="Team logo">` : `<span>${esc((s.teamName || 'T').trim().charAt(0).toUpperCase())}</span>`}</div>
+            <label class="field" style="flex:1">Team name <input type="text" data-setting="teamName" value="${esc(s.teamName)}" autocomplete="off"></label>
+          </div>
+          <div class="row-btns" style="margin-top:12px">
+            <button class="btn" data-act="logo-upload">${ic('upload')}<span>${s.logo ? 'Change Logo' : 'Upload Logo'}</span></button>
+            ${s.logo ? `<button class="btn danger" data-act="logo-remove">${ic('trash')}<span>Remove Logo</span></button>` : ''}
+          </div>
+          <div class="field" style="margin-top:18px">Team color
+            <div class="swatches">
+              ${swatchList().map((c, i, all) => `<button class="swatch${sameColor(c.hex, s.accent || DEFAULT_ACCENT) && all.findIndex(x => sameColor(x.hex, s.accent || DEFAULT_ACCENT)) === i ? ' on' : ''}" data-act="set-accent" data-hex="${c.hex}" style="--sw:${c.hex}" title="${esc(c.name)}" aria-label="${esc(c.name)}">${c.logo ? '<small>Logo</small>' : ''}</button>`).join('')}
+              <label class="swatch custom${s.accent && !swatchList().some(c => sameColor(c.hex, s.accent)) ? ' on' : ''}" title="Custom color" style="--sw:${s.accent || DEFAULT_ACCENT}">
+                <input type="color" data-change="custom-accent" value="${s.accent || DEFAULT_ACCENT}" aria-label="Custom color"></label>
+            </div>
+            <span class="hint" style="margin:0;font-weight:400">Used for the score, buttons and highlights. Adjusted automatically so it stays readable in light and dark mode.</span>
+          </div>
         </section>
 
         <section class="card">
@@ -1075,6 +1112,9 @@
     'sort-roster': () => { db.roster.sort(numSort); save(); renderSettings(); },
     'export-backup': () => exportBackup(),
     'roster-import': () => rosterImportModal(),
+    'set-accent': el => { db.settings.accent = sameColor(el.dataset.hex, DEFAULT_ACCENT) ? '' : el.dataset.hex; save(); applyTeamColors(); keepScroll(renderSettings); },
+    'logo-upload': () => { const inp = $('#logo-input'); inp.value = ''; inp.click(); },
+    'logo-remove': () => { db.settings.logo = ''; db.settings.logoColor = ''; save(); keepScroll(renderSettings); },
     'roster-export': () => exportRoster(),
     'roster-file': () => { const inp = $('#roster-input'); inp.value = ''; inp.click(); },
     'roster-apply': () => applyRosterImport(),
@@ -1082,7 +1122,7 @@
     'erase-all': () => {
       if (!confirm('Erase ALL games, roster and settings on this device? Export a backup first if you want to keep anything.')) return;
       if (!confirm('Are you sure? This cannot be undone.')) return;
-      db = defaults(); save(); applyTheme(); location.hash = '#/'; route();
+      db = defaults(); save(); applyTheme(); applyTeamColors(); location.hash = '#/'; route();
     },
   };
 
@@ -1108,6 +1148,7 @@
   document.addEventListener('input', e => {
     const el = e.target;
     if (el.id === 'roster-text') { updateRosterPreview(); return; }
+    if (el.dataset.change === 'custom-accent') { applyTeamColors(el.value); el.closest('.swatch').style.setProperty('--sw', el.value); return; }
     if (el.dataset.setting === 'teamName') { setSetting('teamName', el.value); return; }
     const row = el.closest('.roster-row');
     if (row && (el.dataset.field === 'name' || el.dataset.field === 'number')) {
@@ -1143,6 +1184,8 @@
     }
     if (el.id === 'import-input' && el.files && el.files[0]) importFile(el.files[0]);
     if (el.id === 'roster-input' && el.files && el.files[0]) loadRosterFile(el.files[0]);
+    if (el.id === 'logo-input' && el.files && el.files[0]) loadLogo(el.files[0]);
+    if (el.dataset.change === 'custom-accent') { db.settings.accent = el.value; save(); applyTeamColors(); keepScroll(renderSettings); }
     if (el.name === 'rmode') updateRosterPreview();
   });
 
@@ -1152,6 +1195,110 @@
       e.preventDefault(); actions.undo();
     }
   });
+
+  // ================= Team colors & logo =================
+  const DEFAULT_ACCENT = '#f26a1b';
+  const PRESETS = [
+    ['Orange', '#f26a1b'], ['Maroon', '#7a1f2e'], ['Crimson', '#a6192e'], ['Red', '#d21f2b'],
+    ['Navy', '#1b2a52'], ['Royal Blue', '#1d4fd8'], ['Sky Blue', '#4b9cd3'], ['Teal', '#0e8a8c'],
+    ['Kelly Green', '#1f8a3b'], ['Forest Green', '#1d4a2b'], ['Purple', '#5b2a86'], ['Gold', '#f1b40f'],
+    ['Black', '#1f1f22'],
+  ];
+  function swatchList() {
+    const list = PRESETS.map(([name, hex]) => ({ name, hex }));
+    if (db.settings.logoColor) list.unshift({ name: 'From logo', hex: db.settings.logoColor, logo: true });
+    return list;
+  }
+  const hexToRgb = h => { h = String(h || '').replace('#', ''); if (h.length === 3) h = [...h].map(c => c + c).join(''); const n = parseInt(h, 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const rgbToHex = rgb => '#' + rgb.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+  const sameColor = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+  function rgbToHsl([r, g, b]) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+    if (max === min) return [0, 0, l];
+    const d = max - min, s = l > .5 ? d / (2 - max - min) : d / (max + min);
+    const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h / 6, s, l];
+  }
+  function hslToRgb([h, s, l]) {
+    if (!s) return [l * 255, l * 255, l * 255];
+    const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+    return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255];
+  }
+  const lum = rgb => { const f = c => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }; return .2126 * f(rgb[0]) + .7152 * f(rgb[1]) + .0722 * f(rgb[2]); };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  // Nudge lightness until the color reads clearly (3:1) against the given background.
+  function readableOn(hex, bg, dir) {
+    let [h, s, l] = rgbToHsl(hexToRgb(hex));
+    const bgRgb = hexToRgb(bg);
+    for (let i = 0; i < 30 && contrast(hslToRgb([h, s, l]), bgRgb) < 3.2; i++) l = Math.max(0, Math.min(1, l + dir * .03));
+    return hslToRgb([h, s, l]);
+  }
+  function accentVars(hex, dark) {
+    const rgb = readableOn(hex, dark ? '#17191d' : '#f2f2f7', dark ? 1 : -1);
+    const on = contrast(rgb, [255, 255, 255]) >= contrast(rgb, [20, 20, 22]) ? '#ffffff' : '#141416';
+    const [r, g, b] = rgb.map(Math.round);
+    return `--accent:${rgbToHex(rgb)};--accent-soft:rgba(${r},${g},${b},${dark ? .18 : .12});--on-accent:${on};`;
+  }
+  function applyTeamColors(previewHex) {
+    const hex = previewHex || db.settings.accent || DEFAULT_ACCENT;
+    let el = document.getElementById('team-colors');
+    if (!el) { el = document.createElement('style'); el.id = 'team-colors'; document.head.appendChild(el); }
+    const light = accentVars(hex, false), dark = accentVars(hex, true);
+    const toastAccent = rgbToHex(readableOn(hex, '#2c2e34', 1));
+    el.textContent = `:root{${light}}:root[data-theme="dark"]{${dark}}` +
+      `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${dark}}}#toast button{color:${toastAccent}}`;
+  }
+  const logoImg = size => (db.settings.logo ? `<img class="team-logo ${size}" src="${db.settings.logo}" alt="">` : '');
+  function keepScroll(fn) { const pg = $('.page'); const top = pg ? pg.scrollTop : 0; fn(); const pg2 = $('.page'); if (pg2) pg2.scrollTop = top; }
+
+  // Find the logo's main color: most common saturated, mid-lightness pixel bucket.
+  function dominantColor(canvas) {
+    const c = document.createElement('canvas'); c.width = c.height = 48;
+    const ctx = c.getContext('2d'); ctx.drawImage(canvas, 0, 0, 48, 48);
+    const px = ctx.getImageData(0, 0, 48, 48).data;
+    const buckets = new Map();
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] < 160) continue;
+      const rgb = [px[i], px[i + 1], px[i + 2]];
+      const [, sat, l] = rgbToHsl(rgb);
+      if (sat < .25 || l < .08 || l > .92) continue;
+      const key = rgb.map(v => v >> 4).join(',');
+      const b = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+      b.n++; b.r += rgb[0]; b.g += rgb[1]; b.b += rgb[2];
+      buckets.set(key, b);
+    }
+    let best = null;
+    for (const b of buckets.values()) if (!best || b.n > best.n) best = b;
+    return best && best.n > 20 ? rgbToHex([best.r / best.n, best.g / best.n, best.b / best.n]) : '';
+  }
+  async function loadLogo(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth || 256, h = img.naturalHeight || 256;
+      const scale = Math.min(1, 320 / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      let data = c.toDataURL('image/webp', .9);
+      if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/png');
+      const found = dominantColor(c);
+      const hadCustomColor = !!db.settings.accent;
+      db.settings.logo = data;
+      db.settings.logoColor = found;
+      if (found && !hadCustomColor) db.settings.accent = found;
+      save();
+      applyTeamColors();
+      keepScroll(renderSettings);
+      toast(found && !hadCustomColor ? 'Logo added — team color matched to it' : 'Logo added');
+    } catch {
+      alert("That image couldn't be opened. Try a PNG or JPG.");
+    } finally { URL.revokeObjectURL(url); }
+  }
 
   function applyTheme() {
     const t = db.settings.theme || 'auto';
@@ -1164,5 +1311,6 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
   applyTheme();
+  applyTeamColors();
   route();
 })();

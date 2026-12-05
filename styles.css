@@ -423,3 +423,32 @@ body.is-dragging, body.is-dragging * { -webkit-user-select: none; user-select: n
 }
 .drag-handle .ic { width: 18px; height: 18px; }
 .roster-row.dragging { z-index: 5; box-shadow: var(--shadow-lg); border-radius: 12px; border-bottom-color: transparent; }
+
+/* ---------- Team branding ---------- */
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar-title.brand span { overflow: hidden; text-overflow: ellipsis; }
+.team-logo { object-fit: contain; flex: none; display: block; }
+.team-logo.sm { width: 34px; height: 34px; }
+.team-logo.lg { width: 36px; height: 36px; }
+.team-logo.xl { width: 60px; height: 60px; }
+.team-id { display: flex; align-items: flex-end; gap: 16px; }
+.logo-slot {
+  width: 76px; height: 76px; flex: none; border-radius: 18px; background: var(--fill-2);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.logo-slot img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
+.logo-slot span { font: 800 32px var(--font-num); color: var(--accent); }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 2px 0 4px; }
+.swatch {
+  width: 40px; height: 40px; border-radius: 50%; position: relative; cursor: pointer; flex: none;
+  background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
+  display: flex; align-items: center; justify-content: center;
+}
+.swatch small { font: 700 9px var(--font); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); text-transform: uppercase; letter-spacing: .04em; }
+.swatch.on::after {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%; box-shadow: 0 0 0 2.5px var(--ink);
+}
+.swatch.custom { background: conic-gradient(from 0deg, #f43f5e, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #f43f5e); }
+.swatch.custom::before { content: ""; position: absolute; inset: 9px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 2px var(--surface); }
+.swatch.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+@media print { .team-logo.xl { width: 48px; height: 48px; } }
