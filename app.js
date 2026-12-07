@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 14; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 15; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -1761,6 +1761,68 @@
     setLink('apple-touch-icon', lastIcon);
     const prev = $('#icon-preview');
     if (prev) prev.src = lastIcon;
+    updateSplash(color, token);
+  }
+
+  // ----- iPhone/iPad launch screen: team color + logo instead of a blank white flash -----
+  // iOS reads this when "Add to Home Screen" is tapped, so it only matters in Safari (not once installed).
+  async function updateSplash(color, token) {
+    const iosSafari = 'standalone' in navigator && !navigator.standalone;
+    if (!iosSafari) return;
+    const s = db.settings;
+    let logo = null;
+    if (s.logo) {
+      logo = new Image(); logo.src = s.logo;
+      try { await logo.decode(); } catch { logo = null; }
+    }
+    if (token !== iconToken) return;
+    const rgb = hexToRgb(color);
+    const ink = contrast(rgb, [255, 255, 255]) >= contrast(rgb, [20, 20, 22]) ? '#ffffff' : '#141416';
+    const dpr = window.devicePixelRatio || 1;
+    const sw = Math.round(screen.width * dpr), sh = Math.round(screen.height * dpr);
+    const make = (W, H) => {
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const x = c.getContext('2d');
+      x.fillStyle = color; x.fillRect(0, 0, W, H);
+      const glow = x.createLinearGradient(0, 0, W, H);
+      glow.addColorStop(0, 'rgba(255,255,255,.14)'); glow.addColorStop(.6, 'rgba(255,255,255,0)');
+      x.fillStyle = glow; x.fillRect(0, 0, W, H);
+      const u = Math.min(W, H);
+      const box = u * .3, cx = W / 2, cy = H / 2 - u * .06;
+      if (logo) {
+        const r = box * .2;
+        x.fillStyle = '#ffffff'; x.beginPath();
+        x.roundRect ? x.roundRect(cx - box / 2, cy - box / 2, box, box, r) : x.rect(cx - box / 2, cy - box / 2, box, box);
+        x.fill();
+        const inner = box * .8, k = Math.min(inner / logo.naturalWidth, inner / logo.naturalHeight);
+        const w = logo.naturalWidth * k, h = logo.naturalHeight * k;
+        x.drawImage(logo, cx - w / 2, cy - h / 2, w, h);
+      } else {
+        x.save(); x.translate(cx - box / 2, cy - box / 2); x.scale(box / 512, box / 512);
+        x.strokeStyle = ink; x.lineWidth = 20; x.lineCap = 'round';
+        x.beginPath(); x.arc(256, 256, 200, 0, Math.PI * 2); x.stroke();
+        x.stroke(new Path2D('M256 56v400M56 256h400'));
+        x.stroke(new Path2D('M115 115c48 48 74 91 74 141s-26 93-74 141M397 115c-48 48-74 91-74 141s26 93 74 141'));
+        x.restore();
+      }
+      x.fillStyle = ink; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+      x.font = `700 ${Math.round(u * .065)}px -apple-system, system-ui, sans-serif`;
+      x.fillText(s.teamName || 'Bench Book', cx, cy + box / 2 + u * .13, W * .86);
+      x.globalAlpha = .6;
+      x.font = `600 ${Math.round(u * .035)}px -apple-system, system-ui, sans-serif`;
+      x.fillText('Bench Book', cx, H - u * .09);
+      return c.toDataURL('image/png');
+    };
+    // Spread the work out so it never stalls the UI.
+    await new Promise(r => setTimeout(r, 300));
+    if (token !== iconToken) return;
+    for (const [orient, W, H] of [['portrait', Math.min(sw, sh), Math.max(sw, sh)], ['landscape', Math.max(sw, sh), Math.min(sw, sh)]]) {
+      let link = document.querySelector(`link[rel="apple-touch-startup-image"][data-o="${orient}"]`);
+      if (!link) { link = document.createElement('link'); link.rel = 'apple-touch-startup-image'; link.dataset.o = orient; link.media = `(orientation: ${orient})`; document.head.appendChild(link); }
+      link.href = make(W, H);
+      await new Promise(r => setTimeout(r, 50));
+      if (token !== iconToken) return;
+    }
   }
   const logoImg = size => (db.settings.logo ? `<img class="team-logo ${size}" src="${db.settings.logo}" alt="">` : '');
   function keepScroll(fn) { const pg = $('.page'); const top = pg ? pg.scrollTop : 0; fn(); const pg2 = $('.page'); if (pg2) pg2.scrollTop = top; }

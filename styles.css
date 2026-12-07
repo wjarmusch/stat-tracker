@@ -683,3 +683,9 @@ table.box td.z { opacity: .4; font-weight: 700; }
 }
 /* A thin team-color line under the game screen header */
 .game-bar { border-bottom: 2px solid var(--accent); }
+
+/* ---------- Points row: subtle team tint (the row you look at most) ---------- */
+.cell.shot:not(.miss) { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.grid.locked .cell.shot:not(.miss) { background: color-mix(in srgb, var(--accent) 7%, var(--fill-2)); }
+.cell.shot:not(.miss) .plus { background: color-mix(in srgb, var(--accent) 10%, var(--fill)); }
+.rl:has(+ .cell.shot:not(.miss)) { color: var(--accent); }
