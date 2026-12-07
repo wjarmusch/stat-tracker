@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 11; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 12; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -60,6 +60,8 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     sort: '<path d="M11 5h10M11 12h7M11 19h4"/><path d="m3 16 3 3 3-3M6 5v14"/>',
     chart: '<path d="M3 3v18h18"/><path d="M8 16v-5M13 16V7M18 16v-8"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>',
   };
   const ic = name => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -158,11 +160,12 @@
 
   function describe(g, e) {
     const who = e.p === 'opp' ? 'Opponent' : playerTag(g.players.find(p => p.id === e.p) || {});
+    const shot = v => (v === 1 ? 'FT' : v + 'PT');
     let what;
-    if (e.s === 'pts') what = `+${e.v} pt${e.v > 1 ? 's' : ''}`;
-    else if (e.s === 'miss') what = `missed ${e.v === 1 ? 'FT' : e.v === 3 ? '3' : '2'}`;
-    else what = STAT[e.s].short;
-    return `${what} · ${who}`;
+    if (e.s === 'pts') what = shot(e.v);
+    else if (e.s === 'miss') what = 'Missed ' + shot(e.v);
+    else what = STAT[e.s].label;
+    return `${who} · ${what}`;
   }
 
   function pushUndo(g, entry) {
@@ -237,9 +240,13 @@
       } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
     } catch { /* not supported / not allowed */ }
   }
+  const wantAwake = () => view === 'game' && !(gameId && getGame(gameId)?.final);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && view === 'game') keepAwake(true);
+    if (document.visibilityState === 'visible' && wantAwake()) keepAwake(true);
   });
+  window.addEventListener('pageshow', () => { if (wantAwake()) keepAwake(true); });
+  // Some browsers only grant the lock right after a tap, and iOS can drop it silently: re-ask on taps.
+  document.addEventListener('pointerdown', () => { if (!wakeLock && wantAwake()) keepAwake(true); }, { passive: true });
 
   // ================= Router =================
   let lastHash = '#/';
@@ -259,7 +266,7 @@
     else if (view === 'season') renderSeason();
     else { view = 'games'; renderGames(); }
     if (view !== 'game') arranging = false;
-    keepAwake(view === 'game');
+    keepAwake(wantAwake());
   }
   window.addEventListener('hashchange', route);
 
@@ -294,7 +301,7 @@
     return `<li class="game-card">
       <button class="game-open" data-act="go" data-to="#/game/${g.id}">
         <div class="gc-opp">vs ${esc(g.opponent || 'Opponent')}</div>
-        <div class="gc-date">${esc(fmtDate(g.date))}</div>
+        <div class="gc-date">${esc(fmtDate(g.date))}${g.final ? ' · <span class="gc-final">Final</span>' : ''}</div>
         <div class="gc-score">${score}</div>
       </button>
       <button class="icon-btn" data-act="go" data-to="#/box/${g.id}" aria-label="Box score" title="Box score">${ic('table')}</button>
@@ -360,7 +367,13 @@
             <div class="mu-date">${esc(fmtDate(g.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</div>
           </div>
         </div>
-        ${arranging ? `
+        ${g.final ? `
+        <div class="gb-score" id="scorebox"></div>
+        <div class="final-pill">${ic('lock')}<span>Final</span></div>
+        <div class="gb-actions">
+          <button class="btn keep-label" data-act="reopen" aria-label="Reopen game to edit stats">${ic('unlock')}<span>Reopen</span></button>
+          <button class="btn primary" data-act="go" data-to="#/box/${g.id}">${ic('table')}<span>Box Score</span></button>
+        </div>` : arranging ? `
         <div class="arrange-hint">Drag a player's name left or right to move them.</div>
         <div class="gb-actions">
           <button class="btn primary" data-act="arrange">${ic('check')}<span>Done</span></button>
@@ -387,7 +400,7 @@
   function gridHTML(players, rows) {
     const cols = `var(--lw) repeat(${players.length}, minmax(var(--cw), 1fr))`;
     const trs = ['var(--hh)', ...rows.map(s => (s.kind ? 'minmax(var(--rh-pts), 1.7fr)' : 'minmax(var(--rh), 1fr)'))].join(' ');
-    let h = `<div class="grid${arranging ? ' arranging' : ''}" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
+    let h = `<div class="grid${arranging ? ' arranging' : ''}${current()?.final ? ' locked' : ''}" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
     h += `<div class="corner"><span id="corner"></span></div>`;
     players.forEach(p => {
       h += `<div class="ph" data-pid="${p.id}"><span class="ph-grip">${ic('grip')}</span><span class="ph-num">${numTag(p.number)}</span><span class="ph-name">${esc(p.name || 'Player')}</span></div>`;
@@ -440,10 +453,11 @@
         ${db.settings.trackOpponent ? `<span class="sb-dash"></span>
         <div class="sc opp"><span class="sc-name">${esc(g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span></div>` : ''}
       </div>
-      ${db.settings.trackOpponent ? `<div class="opp-btns" aria-label="Opponent score">
+      ${db.settings.trackOpponent && !g.final ? `<div class="opp-btns" aria-label="Opponent score">
           <button data-act="opp-minus" ${s.opp ? '' : 'disabled'} aria-label="Remove last opponent basket">${ic('minus')}</button>
           <button data-act="opp-add" data-v="1" aria-label="Opponent free throw">FT</button><button data-act="opp-add" data-v="2" aria-label="Opponent 2-pointer">2PT</button><button data-act="opp-add" data-v="3" aria-label="Opponent 3-pointer">3PT</button>
         </div>` : ''}`;
+    if (g.final) return;
     let ph = '';
     for (let n = 1; n <= g.numPeriods; n++) {
       ph += `<button class="chip${n === g.period ? ' on' : ''}" data-act="period" data-n="${n}">${periodLabel(g, n)}</button>`;
@@ -664,9 +678,12 @@
               <div class="box-sub">${esc(fmtDate(g.date))}</div>
             </div>
           </div>
+          <div class="box-end">
+          <button class="btn${g.final ? '' : ' primary'}" data-act="${g.final ? 'reopen' : 'mark-final'}">${ic(g.final ? 'unlock' : 'lock')}<span>${g.final ? 'Reopen Game' : 'Mark Final'}</span></button>
           <div class="final">${s.hasOpp
             ? `<span>${s.team}</span><span class="dash">–</span><span>${s.opp}</span><span class="badge ${resultOf(s)}">${resultOf(s)}</span>`
             : `<span>${s.team}</span><span class="lbl">pts</span>`}</div>
+          </div>
         </div>
 
         <div class="table-wrap"><table class="box">
@@ -1278,6 +1295,11 @@
 
   // ================= Event handling =================
   const current = () => (gameId ? getGame(gameId) : null);
+  function lockedMsg(g) {
+    if (!g?.final) return false;
+    toast('This game is final. Tap Reopen to change stats.');
+    return true;
+  }
   const actions = {
     go: el => { location.hash = el.dataset.to; },
     'settings-done': () => { location.hash = returnTo; },
@@ -1294,28 +1316,28 @@
 
     // live game
     add: el => {
-      const g = current(); const cell = el.closest('.cell');
+      const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
       const e = addEvent(g, cell.dataset.pid, cell.dataset.stat, Number(el.dataset.v));
       updateGame(g); flash(cell); toast(describe(g, e), true);
     },
     minus: el => {
-      const g = current(); const cell = el.closest('.cell');
+      const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
       const e = removeLast(g, cell.dataset.pid, cell.dataset.stat);
       if (!e) return;
       updateGame(g); flash(cell); toast('Removed ' + describe(g, e), true);
     },
     'opp-add': el => {
-      const g = current();
+      const g = current(); if (lockedMsg(g)) return;
       const e = addEvent(g, 'opp', 'pts', Number(el.dataset.v));
       updateGame(g); toast(describe(g, e), true);
     },
     'opp-minus': () => {
-      const g = current();
+      const g = current(); if (lockedMsg(g)) return;
       const e = removeLast(g, 'opp', 'pts');
       if (e) { updateGame(g); toast('Removed ' + describe(g, e), true); }
     },
     undo: () => {
-      const g = current(); if (!g) return;
+      const g = current(); if (!g || lockedMsg(g)) return;
       const res = undo(g);
       if (!res) { toast('Nothing to undo'); return; }
       if (view === 'game') {
@@ -1335,6 +1357,14 @@
       g.numPeriods -= 1; g.period = Math.min(g.period, g.numPeriods); save(); updateGame(g);
     },
     players: () => playersModal(current()),
+    'mark-final': () => {
+      const g = current(); g.final = true; arranging = false; save(); route();
+      toast('Game marked final — stats are locked');
+    },
+    reopen: () => {
+      const g = current(); g.final = false; save(); route();
+      toast('Game reopened for editing');
+    },
     arrange: () => {
       arranging = !arranging;
       renderGame(current());
@@ -1403,6 +1433,7 @@
   };
 
   document.addEventListener('click', e => {
+    if (e.target.closest('.grid.locked .cell')) { lockedMsg(current()); return; }
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled) return;
     const fn = actions[el.dataset.act];

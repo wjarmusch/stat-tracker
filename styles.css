@@ -583,3 +583,35 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
   .shot-btns { grid-template-rows: 1fr; grid-template-columns: repeat(3, 1fr); gap: 3px; }
   .shot-btns .plus { font-size: 13px; }
 }
+
+/* ---------- Final (locked) games ---------- */
+.final-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; letter-spacing: .01em; flex: none;
+}
+.final-pill .ic { width: 15px; height: 15px; }
+.grid.locked .cell button { visibility: hidden; }
+.grid.locked .cell { box-shadow: none; background: var(--fill-2); }
+.grid.locked .cell.shot .val, .grid.locked .cell.count .val { grid-column: 1 / -1; grid-row: 1 / -1; }
+.grid.locked .cell.shot .shot-left { grid-column: 1 / -1; grid-row: 1 / -1; grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.grid.locked .cell.shot { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.grid.locked .cell.shot .shot-btns { display: none; }
+.grid.locked .cell.count .minus, .grid.locked .cell.count .plus { display: none; }
+.box-end { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.gc-final { color: var(--accent); font-weight: 600; }
+@media print { .box-end .btn { display: none; } }
+@media (max-width: 600px) {
+  .game-bar .final-pill { justify-self: start; }
+  .gb-actions .btn.keep-label { width: auto; padding: 0 12px; }
+  .gb-actions .btn.keep-label span { display: inline; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .gb-actions .btn.keep-label { width: auto; padding: 0 12px; }
+  .gb-actions .btn.keep-label span { display: inline; }
+  .final-pill { height: 30px; font-size: 13px; }
+}
+/* Let taps go through the toast to the stat buttons underneath; only its Undo button catches taps. */
+#toast.show { pointer-events: none; }
+#toast.show button { pointer-events: auto; }
+#toast { width: max-content; }
+.grid.locked .corner span { visibility: hidden; }
