@@ -1,11 +1,12 @@
 // Offline support: serve app files from cache (fast, works with no signal),
 // and refresh them from the network in the background.
 // Bump VERSION on every deploy (keep in sync with APP_VERSION in app.js).
-const VERSION = 13;
+const VERSION = 14;
 const CACHE = 'bench-book-v' + VERSION;
 const ASSETS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './fonts/barlow-condensed-600.woff2', './fonts/barlow-condensed-700.woff2',
 ];
 
 // cache: 'reload' skips the browser's HTTP cache (GitHub Pages sets max-age=600),

@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 13; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 14; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -445,11 +445,12 @@
     for (const el of $$('.val[data-k]')) {
       const [pid, stat] = el.dataset.k.split(':');
       const v = valueFor(t[pid], stat);
-      const prev = el.textContent;
+      const prev = el.dataset.v;
       if (prev !== String(v)) {
-        el.textContent = v;
+        el.dataset.v = v;
+        el.textContent = v === 0 ? '·' : v; // zeros show as a quiet dot so real stats stand out
         el.classList.toggle('zero', v === 0);
-        if (prev !== '' && v > Number(prev)) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+        if (prev !== undefined && v > Number(prev)) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
       }
       const cell = el.closest('.cell');
       cell.querySelector('.minus').disabled = v === 0;
@@ -694,7 +695,7 @@
         </div>
       </header>
       <main class="page"><div class="page-inner" style="max-width:1100px">
-        <div class="box-head">
+        <div class="box-head hero">
           <div class="brand">
             ${logoImg('xl')}
             <div>
@@ -727,7 +728,7 @@
           <thead><tr><th></th><th class="name">Player · ${esc(filterLabel)}</th>${cols.map(c => `<th${c.title ? ` title="${c.title}"` : ''}>${c.h}</th>`).join('')}</tr></thead>
           <tbody>
             ${players.map(p => `<tr><td class="jn">${esc(p.number)}</td><td class="name">${esc(p.name || 'Player')}</td>
-              ${cols.map(c => { const v = c.f(p.r); const z = v === 0 || v === '–' || v === '0-0'; return `<td class="${c.cls && !z ? c.cls : ''}${z ? ' z' : ''}">${v}</td>`; }).join('')}</tr>`).join('')}
+              ${cols.map(c => { const v = c.f(p.r); const z = v === 0 || v === '–' || v === '0-0'; return `<td class="${c.cls && !z ? c.cls : ''}${z ? ' z' : ''}">${z ? '·' : v}</td>`; }).join('')}</tr>`).join('')}
             <tr class="total"><td></td><td class="name">Team</td>${cols.map(c => `<td>${c.f(total)}</td>`).join('')}</tr>
           </tbody>
         </table></div>
@@ -1210,7 +1211,7 @@
         </div>
       </header>
       <main class="page"><div class="page-inner" style="max-width:1100px">
-        <div class="box-head">
+        <div class="box-head hero">
           <div class="brand">
             ${logoImg('xl')}
             <div>
@@ -1247,7 +1248,7 @@
               <td class="jn">${esc(e.number)}</td>
               <td class="name"><button class="player-link" data-act="season-player" data-key="${esc(e.key)}">${esc(e.name || 'Player')}</button></td>
               <td>${e.gp}</td>
-              ${cols.map(c => { const t = colText(c, e.r, e.gp); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${t}</td>`; }).join('')}
+              ${cols.map(c => { const t = colText(c, e.r, e.gp); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${isZeroText(t) ? '·' : t}</td>`; }).join('')}
             </tr>`).join('')}
             <tr class="total"><td></td><td class="name">Team</td><td>${gp}</td>${cols.map(c => `<td>${colText(c, d.team, gp)}</td>`).join('')}</tr>
           </tbody>
@@ -1279,7 +1280,7 @@
     const cols = seasonColumns(d.games).filter(c => !c.pct);
     const keepMode = seasonMode; seasonMode = 'tot';
     const rows = e.log.map(({ g, r }) => `<tr><td class="name">${esc(fmtDate(g.date, { month: 'short', day: 'numeric' }))}</td><td class="name" style="position:static">vs ${esc(g.opponent || 'Opponent')}</td>
-      ${cols.map(c => { const t = colText(c, r, 1); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${t}</td>`; }).join('')}</tr>`).join('');
+      ${cols.map(c => { const t = colText(c, r, 1); return `<td class="${c.cls && !isZeroText(t) ? c.cls : ''}${isZeroText(t) ? ' z' : ''}">${isZeroText(t) ? '·' : t}</td>`; }).join('')}</tr>`).join('');
     seasonMode = 'avg';
     const avgRow = `<tr class="total"><td class="name">Average</td><td></td>${cols.map(c => `<td>${colText(c, e.r, e.gp)}</td>`).join('')}</tr>`;
     seasonMode = keepMode;
@@ -1707,8 +1708,11 @@
     let el = document.getElementById('team-colors');
     if (!el) { el = document.createElement('style'); el.id = 'team-colors'; document.head.appendChild(el); }
     const light = accentVars(hex, false), dark = accentVars(hex, true);
+    // Raw team color for the big colored header cards, with readable text on top.
+    const trgb = hexToRgb(hex);
+    const onTeam = contrast(trgb, [255, 255, 255]) >= contrast(trgb, [20, 20, 22]) ? '#ffffff' : '#141416';
     const toastAccent = rgbToHex(readableOn(hex, '#2c2e34', 1));
-    el.textContent = `:root{${light}}:root[data-theme="dark"]{${dark}}` +
+    el.textContent = `:root{${light}--team:${hex};--on-team:${onTeam};}:root[data-theme="dark"]{${dark}}` +
       `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${dark}}}#toast button{color:${toastAccent}}`;
     updateIcons(hex);
   }
