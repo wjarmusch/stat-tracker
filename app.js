@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 12; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 13; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
   const UNDO_LIMIT = 200;
@@ -60,6 +60,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     sort: '<path d="M11 5h10M11 12h7M11 19h4"/><path d="m3 16 3 3 3-3M6 5v14"/>',
     chart: '<path d="M3 3v18h18"/><path d="M8 16v-5M13 16V7M18 16v-8"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>',
   };
@@ -179,10 +180,10 @@
     save();
     return e;
   }
-  function removeLast(g, p, s) {
+  function removeLast(g, p, s, q = 0) {
     for (let i = g.events.length - 1; i >= 0; i--) {
       const e = g.events[i];
-      if (e.p === p && e.s === s) {
+      if (e.p === p && e.s === s && (!q || e.q === q)) {
         g.events.splice(i, 1);
         pushUndo(g, { type: 'remove', ev: e, index: i });
         save();
@@ -293,6 +294,15 @@
           : noRoster ? '' : `<div class="empty"><span class="big">No games yet</span>Tap <b>New Game</b> to start tracking.</div>`}
       </div></main>`;
   }
+  function topScorer(g) {
+    const t = tally(g);
+    const ps = gamePlayers(g).map(p => ({ p, pts: t[p.id]?.pts || 0 })).filter(x => x.pts > 0);
+    if (!ps.length) return '';
+    const best = Math.max(...ps.map(x => x.pts));
+    const leaders = ps.filter(x => x.pts === best);
+    const names = leaders.length > 2 ? `${leaders.length} players` : leaders.map(x => esc(x.p.name || playerTag(x.p))).join(' & ');
+    return `<div class="gc-top"><span class="gc-top-lbl">Top scorer</span> ${names} · <b>${best}</b></div>`;
+  }
   function gameRow(g) {
     const s = scores(g);
     const score = s.hasOpp
@@ -302,6 +312,7 @@
       <button class="game-open" data-act="go" data-to="#/game/${g.id}">
         <div class="gc-opp">vs ${esc(g.opponent || 'Opponent')}</div>
         <div class="gc-date">${esc(fmtDate(g.date))}${g.final ? ' · <span class="gc-final">Final</span>' : ''}</div>
+        ${topScorer(g)}
         <div class="gc-score">${score}</div>
       </button>
       <button class="icon-btn" data-act="go" data-to="#/box/${g.id}" aria-label="Box score" title="Box score">${ic('table')}</button>
@@ -401,7 +412,7 @@
     const cols = `var(--lw) repeat(${players.length}, minmax(var(--cw), 1fr))`;
     const trs = ['var(--hh)', ...rows.map(s => (s.kind ? 'minmax(var(--rh-pts), 1.7fr)' : 'minmax(var(--rh), 1fr)'))].join(' ');
     let h = `<div class="grid${arranging ? ' arranging' : ''}${current()?.final ? ' locked' : ''}" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
-    h += `<div class="corner"><span id="corner"></span></div>`;
+    h += `<div class="corner"><button id="corner" data-act="grid-scope" aria-label="Switch between whole game and this quarter"></button></div>`;
     players.forEach(p => {
       h += `<div class="ph" data-pid="${p.id}"><span class="ph-grip">${ic('grip')}</span><span class="ph-num">${numTag(p.number)}</span><span class="ph-name">${esc(p.name || 'Player')}</span></div>`;
     });
@@ -429,7 +440,8 @@
     </div>`;
   }
   function updateGame(g) {
-    const t = tally(g);
+    const scopeQ = gridScope === 'q' && !g.final;
+    const t = scopeQ ? tally(g, g.period) : tally(g);
     for (const el of $$('.val[data-k]')) {
       const [pid, stat] = el.dataset.k.split(':');
       const v = valueFor(t[pid], stat);
@@ -444,7 +456,11 @@
       if (stat === 'pf') { cell.classList.toggle('pf-warn', v === 4); cell.classList.toggle('pf-out', v >= 5); }
     }
     const corner = $('#corner');
-    if (corner) corner.textContent = periodLabel(g, g.period);
+    if (corner) {
+      corner.textContent = scopeQ ? periodLabel(g, g.period) : 'Game';
+      corner.classList.toggle('on', scopeQ);
+      corner.closest('.grid').classList.toggle('scope-q', scopeQ);
+    }
     if (arranging) return;
     const s = scores(g);
     $('#scorebox').innerHTML = `
@@ -465,12 +481,20 @@
     const lastIsEmptyOT = g.numPeriods > regPeriods(g) && !g.events.some(e => e.q === g.numPeriods);
     if (lastIsEmptyOT) ph += `<button class="chip x" data-act="remove-ot" aria-label="Remove last overtime">${ic('x')}</button>`;
     if (g.period === g.numPeriods) ph += `<button class="chip add" data-act="add-ot">+ OT</button>`;
-    $('#periods').innerHTML = ph;
+    const pe = $('#periods');
+    pe.innerHTML = ph;
+    // On narrow screens the quarter buttons scroll: keep the current one (and "+ OT" after it) in view.
+    if (pe.scrollWidth > pe.clientWidth) {
+      const target = g.period === g.numPeriods ? pe.lastElementChild : pe.querySelector('.chip.on');
+      const right = target.offsetLeft + target.offsetWidth - pe.offsetLeft;
+      if (right > pe.clientWidth + pe.scrollLeft) pe.scrollLeft = right - pe.clientWidth + 2;
+    }
     $('#undo-btn').disabled = !g.undo.length && !g.events.length;
   }
 
   // ----- Arrange mode: drag player columns to reorder -----
   let arranging = false;
+  let gridScope = 'game'; // 'game' = whole-game totals in the grid, 'q' = current quarter only
   // Generic pointer-driven drag-to-reorder. `groups[i]` = elements that move together as slot i.
   function dragSort(e, groups, from, axis, scroller, onDrop) {
     const H = axis === 'x';
@@ -663,7 +687,7 @@
         <button class="icon-btn plain" data-act="go" data-to="#/game/${g.id}" aria-label="Back to game">${ic('back')}</button>
         <div class="bar-title sm">Box Score</div>
         <div class="bar-actions box-actions">
-          <button class="btn" data-act="share-text" aria-label="Share as text" title="Share as text">${ic('share')}<span>Share</span></button>
+          <button class="btn" data-act="share-box" aria-label="Share box score" title="Share as a picture or text">${ic('share')}<span>Share</span></button>
           <button class="btn" data-act="export-csv" aria-label="Download CSV" title="Download CSV">${ic('download')}<span>CSV</span></button>
           <button class="btn" data-act="print" aria-label="Print or save PDF" title="Print or save PDF">${ic('printer')}<span>Print</span></button>
           <button class="btn" data-act="export-game" aria-label="Send game file" title="Send game file to another device">${ic('file')}<span>Game File</span></button>
@@ -777,6 +801,122 @@
     }
     try { await navigator.clipboard.writeText(text); toast('Box score copied to clipboard'); }
     catch { toast('Sharing not available on this device'); }
+  }
+  // ----- Box score as a picture (for group texts) -----
+  async function boxImage(g) {
+    const S = 2; // draw at 2x so it stays crisp on phones
+    const W = 1080;
+    const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif';
+    const s = scores(g);
+    const team = db.settings.teamName || 'Team';
+    const opp = g.opponent || 'Opponent';
+    const { players, total, cols } = boxData(g, 0);
+    const ps = periodScores(g);
+    const base = db.settings.accent || DEFAULT_ACCENT;
+    const accent = rgbToHex(readableOn(base, '#ffffff', -1));
+    const band = rgbToHex(readableOn(base, '#ffffff', -1));
+    const onBand = contrast(hexToRgb(band), [255, 255, 255]) >= contrast(hexToRgb(band), [20, 20, 22]) ? '#ffffff' : '#141416';
+    let logo = null;
+    if (db.settings.logo) {
+      logo = new Image(); logo.src = db.settings.logo;
+      try { await logo.decode(); } catch { logo = null; }
+    }
+
+    const PAD = 48, HEAD = 230, ROW = 58, QH = 140;
+    const H = HEAD + 36 + QH + 36 + ROW * (players.length + 2) + 90;
+    const c = document.createElement('canvas');
+    c.width = W * S; c.height = H * S;
+    const x = c.getContext('2d');
+    x.scale(S, S);
+    const font = (w, size) => { x.font = `${w} ${size}px ${FONT}`; };
+    const text = (t, tx, ty, align = 'left', color = '#141416') => { x.fillStyle = color; x.textAlign = align; x.fillText(String(t), tx, ty); };
+    const fit = (t, max) => { t = String(t); while (t.length > 1 && x.measureText(t).width > max) t = t.slice(0, -2) + '…'; return t; };
+    const rr = (rx, ry, rw, rh, r) => { x.beginPath(); x.roundRect ? x.roundRect(rx, ry, rw, rh, r) : x.rect(rx, ry, rw, rh); };
+
+    // background + header band
+    x.fillStyle = '#f2f2f7'; x.fillRect(0, 0, W, H);
+    x.fillStyle = band; x.fillRect(0, 0, W, HEAD);
+    x.textBaseline = 'alphabetic';
+    let tx = PAD;
+    if (logo) {
+      const L = 120, r = Math.min(L / logo.naturalWidth, L / logo.naturalHeight);
+      const lw = logo.naturalWidth * r, lh = logo.naturalHeight * r;
+      x.fillStyle = '#ffffff'; rr(PAD - 8, (HEAD - L) / 2 - 8, L + 16, L + 16, 28); x.fill();
+      x.drawImage(logo, PAD + (L - lw) / 2, (HEAD - lh) / 2, lw, lh);
+      tx = PAD + L + 36;
+    }
+    const scoreW = 330;
+    font(800, 44); text(fit(team, W - tx - scoreW - PAD), tx, 98, 'left', onBand);
+    font(600, 30); x.globalAlpha = .85; text(fit('vs ' + opp, W - tx - scoreW - PAD), tx, 142, 'left', onBand);
+    font(500, 24); text(fmtDate(g.date), tx, 182, 'left', onBand); x.globalAlpha = 1;
+    font(800, 78);
+    const scoreText = s.hasOpp ? `${s.team}–${s.opp}` : `${s.team}`;
+    text(scoreText, W - PAD, 128, 'right', onBand);
+    font(700, 24); x.globalAlpha = .85;
+    text(s.hasOpp ? ({ W: 'WIN', L: 'LOSS', T: 'TIE' })[resultOf(s)] + (g.final ? ' · FINAL' : '') : 'POINTS' + (g.final ? ' · FINAL' : ''), W - PAD, 170, 'right', onBand);
+    x.globalAlpha = 1;
+
+    // scoring by period
+    let y = HEAD + 36;
+    x.fillStyle = '#ffffff'; rr(PAD - 16, y, W - 2 * PAD + 32, QH, 22); x.fill();
+    const qCols = ps.length + 1, qx0 = PAD + 260, qw = (W - PAD - qx0) / qCols;
+    font(700, 20);
+    ps.forEach((p, i) => text(p.label, qx0 + qw * i + qw / 2, y + 36, 'center', '#86868b'));
+    text('T', qx0 + qw * ps.length + qw / 2, y + 36, 'center', '#86868b');
+    const qRow = (label, vals, tot, ry) => {
+      font(600, 24); text(fit(label, 240), PAD, ry);
+      font(600, 26); vals.forEach((v, i) => text(v, qx0 + qw * i + qw / 2, ry, 'center', '#3a3a3c'));
+      font(800, 26); text(tot, qx0 + qw * ps.length + qw / 2, ry, 'center', accent);
+    };
+    if (s.hasOpp) { qRow(team, ps.map(p => p.team), s.team, y + 80); qRow(opp, ps.map(p => p.opp), s.opp, y + 120); }
+    else qRow(team, ps.map(p => p.team), s.team, y + 92);
+
+    // player table
+    y += QH + 36;
+    const tableH = ROW * (players.length + 2);
+    x.fillStyle = '#ffffff'; rr(PAD - 16, y, W - 2 * PAD + 32, tableH, 22); x.fill();
+    const numW = 64, nameW = 250, cx0 = PAD + numW + nameW, cw = (W - PAD - cx0) / Math.max(cols.length, 1);
+    const cellFont = cols.length > 10 ? 21 : 25;
+    font(700, 19);
+    text('#', PAD, y + 38, 'left', '#86868b'); text('PLAYER', PAD + numW, y + 38, 'left', '#86868b');
+    cols.forEach((col, i) => text(col.h, cx0 + cw * i + cw / 2, y + 38, 'center', col.cls ? accent : '#86868b'));
+    players.forEach((p, i) => {
+      const ry = y + ROW * (i + 1);
+      x.fillStyle = '#e5e5ea'; x.fillRect(PAD, ry, W - 2 * PAD, 1);
+      font(500, 23); text(p.number ?? '', PAD, ry + 38, 'left', '#86868b');
+      font(600, 25); text(fit(p.name || 'Player', nameW - 16), PAD + numW, ry + 38);
+      cols.forEach((col, j) => {
+        const v = col.f(p.r); const z = v === 0 || v === '–' || v === '0-0';
+        font(col.cls && !z ? 800 : 500, cellFont);
+        text(v, cx0 + cw * j + cw / 2, ry + 38, 'center', z ? '#c7c7cc' : col.cls ? accent : '#141416');
+      });
+    });
+    const ty = y + ROW * (players.length + 1);
+    x.fillStyle = '#d1d1d6'; x.fillRect(PAD, ty, W - 2 * PAD, 2);
+    font(800, 25); text('Team', PAD + numW, ty + 38);
+    cols.forEach((col, j) => { font(800, cellFont); text(col.f(total), cx0 + cw * j + cw / 2, ty + 38, 'center'); });
+
+    font(600, 20); text('Bench Book', W / 2, H - 36, 'center', '#aeaeb2');
+    return new Promise(res => c.toBlob(res, 'image/png'));
+  }
+  // Built when the Share menu opens, so tapping "Picture" can share right away
+  // (iOS only opens the share sheet straight after a tap).
+  let pendingImage = null;
+  async function shareBoxImage(g) {
+    const blob = await (pendingImage || boxImage(g));
+    pendingImage = null;
+    if (!blob) { toast("Couldn't create the picture"); return; }
+    shareFile(gameFileName(g, 'png'), 'image/png', blob);
+  }
+  function shareBoxModal() {
+    pendingImage = boxImage(current()).catch(() => null);
+    openModal(`
+      <h2 class="modal-title">Share Box Score</h2>
+      <div class="share-choices">
+        <button class="share-choice" data-act="share-image">${ic('image')}<span><b>Picture</b><small>A box score image for texts and group chats</small></span></button>
+        <button class="share-choice" data-act="share-text">${ic('file')}<span><b>Text</b><small>Plain stat lines you can paste anywhere</small></span></button>
+      </div>
+      <div class="modal-actions"><button class="btn" data-act="close-modal">Cancel</button></div>`);
   }
   const gameFileName = (g, ext) => `${g.date || 'game'}-${slug(g.opponent)}.${ext}`;
   function exportGame(g) {
@@ -1322,7 +1462,7 @@
     },
     minus: el => {
       const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
-      const e = removeLast(g, cell.dataset.pid, cell.dataset.stat);
+      const e = removeLast(g, cell.dataset.pid, cell.dataset.stat, gridScope === 'q' ? g.period : 0);
       if (!e) return;
       updateGame(g); flash(cell); toast('Removed ' + describe(g, e), true);
     },
@@ -1357,6 +1497,12 @@
       g.numPeriods -= 1; g.period = Math.min(g.period, g.numPeriods); save(); updateGame(g);
     },
     players: () => playersModal(current()),
+    'grid-scope': () => {
+      const g = current(); if (!g || g.final) return;
+      gridScope = gridScope === 'q' ? 'game' : 'q';
+      updateGame(g);
+      toast(gridScope === 'q' ? `Showing ${periodLabel(g, g.period)} stats only` : 'Showing whole-game totals');
+    },
     'mark-final': () => {
       const g = current(); g.final = true; arranging = false; save(); route();
       toast('Game marked final — stats are locked');
@@ -1383,7 +1529,9 @@
     'season-games': () => seasonGamesModal(),
     'season-player': el => playerLogModal(el.dataset.key),
     'season-csv': () => shareFile(`${slug(db.settings.teamName)}-season-${slug(seasonFilter === 'all' ? 'all-games' : seasonFilter)}.csv`, 'text/csv', seasonCSV()),
-    'share-text': () => shareText(boxText(current())),
+    'share-text': () => { closeModal(); shareText(boxText(current())); },
+    'share-image': () => { closeModal(); shareBoxImage(current()); },
+    'share-box': () => shareBoxModal(),
     'export-csv': () => { const g = current(); shareFile(gameFileName(g, 'csv'), 'text/csv', boxCSV(g)); },
     print: () => window.print(),
     'export-game': () => exportGame(current()),

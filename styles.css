@@ -173,7 +173,7 @@ h1, h2, h3 { margin: 0; }
 }
 .game-open {
   flex: 1; min-width: 0; text-align: left; padding: 12px 12px; border-radius: var(--r);
-  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "opp score" "date score"; gap: 3px 16px;
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "opp score" "date score" "top top"; gap: 3px 16px;
 }
 .game-open:active { background: var(--fill-2); }
 .gc-opp { grid-area: opp; font-weight: 700; font-size: 18px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -221,7 +221,7 @@ h1, h2, h3 { margin: 0; }
 .rl { box-shadow: var(--gap) 0 0 var(--bg), calc(-1 * var(--gap)) 0 0 var(--bg); }
 .corner { z-index: 3; box-shadow: var(--gap) var(--gap) 0 var(--bg), calc(-1 * var(--gap)) 0 0 var(--bg), 0 var(--gap) 0 var(--bg); }
 .corner { display: flex; align-items: center; justify-content: flex-start; padding-left: 8px; }
-.corner span {
+.corner button {
   font: 700 13px var(--font); color: var(--accent); background: var(--accent-soft);
   padding: 4px 9px; border-radius: 999px; letter-spacing: .02em;
 }
@@ -511,7 +511,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
   .gb-actions .btn[data-act="arrange"].primary { width: auto; padding: 0 14px; }
   .gb-actions .btn[data-act="arrange"].primary span { display: inline; }
 
-  .corner span { font-size: 11px; padding: 3px 6px; }
+  .corner button { font-size: 11px; padding: 3px 6px; }
   .rl { font-size: 9.5px; letter-spacing: .02em; }
   .ph { padding: 0 2px; }
   .ph-num { font-size: 18px; }
@@ -539,7 +539,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 
 /* Phone landscape: one-row header, short rows so every stat fits on screen */
 @media (orientation: landscape) and (max-height: 500px) {
-  :root { --lw: 46px; --cw: 108px; --hh: 34px; --rh: 38px; --rh-pts: 64px; --gap: 4px; }
+  :root { --lw: 46px; --cw: 112px; --hh: 34px; --rh: 37px; --rh-pts: 72px; --gap: 4px; }
   .game-bar { flex-wrap: nowrap; min-height: 0; gap: 10px; padding-top: calc(5px + env(safe-area-inset-top)); padding-bottom: 5px; }
   .game-bar .gb-left { flex: 0 1 auto; }
   .game-bar:has(.opp-btns) .matchup { display: none; }
@@ -564,7 +564,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
   .rl { justify-content: center; padding: 0; font-size: 9.5px; letter-spacing: .03em; }
   .rl-long { display: none; } .rl-short { display: inline; }
   .corner { justify-content: center; padding: 0; }
-  .corner span { font-size: 11px; padding: 3px 6px; }
+  .corner button { font-size: 11px; padding: 3px 6px; }
   .ph { flex-direction: row; gap: 5px; align-items: baseline; }
   .ph-num { font-size: 17px; }
   .ph-num small { font-size: 11px; }
@@ -581,7 +581,7 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
   .shot-left .val { grid-column: 2; grid-row: 1; font-size: 21px; }
   .shot-left .minus { grid-column: 1; grid-row: 1; }
   .shot-btns { grid-template-rows: 1fr; grid-template-columns: repeat(3, 1fr); gap: 3px; }
-  .shot-btns .plus { font-size: 13px; }
+  .shot-btns .plus { font-size: 14px; }
 }
 
 /* ---------- Final (locked) games ---------- */
@@ -614,4 +614,28 @@ dialog.wide { width: min(980px, calc(100vw - 24px)); }
 #toast.show { pointer-events: none; }
 #toast.show button { pointer-events: auto; }
 #toast { width: max-content; }
-.grid.locked .corner span { visibility: hidden; }
+.grid.locked .corner button { visibility: hidden; }
+
+/* ---------- Share chooser ---------- */
+.share-choices { display: flex; flex-direction: column; gap: 8px; }
+.share-choice {
+  display: flex; align-items: center; gap: 14px; text-align: left; width: 100%;
+  padding: 14px 16px; border-radius: var(--r); background: var(--fill-2); color: var(--ink);
+}
+.share-choice:active { background: var(--fill-press); }
+.share-choice > .ic { width: 26px; height: 26px; color: var(--accent); }
+.share-choice span { display: flex; flex-direction: column; gap: 2px; }
+.share-choice b { font-size: 16px; }
+.share-choice small { font-size: 13px; color: var(--muted); }
+
+/* Whole game / this quarter toggle (top-left corner of the grid) */
+.corner button { background: var(--fill); color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.corner button.on { background: var(--accent); color: var(--on-accent); }
+.corner button:active { transform: scale(.94); }
+
+/* Top scorer line on game cards */
+.gc-top { grid-area: top; font-size: 13.5px; color: var(--ink-2); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-top b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.gc-top-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 2px; }
+@media (max-width: 600px) { .corner button { font-size: 10.5px; padding: 3px 5px; letter-spacing: 0; } }
+@media (orientation: landscape) and (max-height: 500px) { .corner button { font-size: 10.5px; padding: 3px 6px; } }
