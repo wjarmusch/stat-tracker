@@ -27,7 +27,8 @@
     settings: {
       teamName: 'My Team',
       stats: { pts: true, oreb: true, dreb: true, ast: true, stl: true, blk: true, to: false, pf: false },
-      trackMisses: false,
+      trackMisses: false,         // our games: Missed row (FT, 2PT, 3PT)
+      trackMissesScouting: true,  // scouting games: same, on by default
       trackOpponent: false,
       chartShots: false,        // our games: tap a half court to record where 2s and 3s were taken
       chartShotsScouting: true, // scouting games: same, on by default (that's what film study is for)
@@ -456,13 +457,15 @@
   }
 
   // ================= Live game =================
-  function statRows() {
+  // Missed shots and shot charting each have one setting for our games and one for scouting games.
+  const missesOn = g => (isScouting(g) ? db.settings.trackMissesScouting : db.settings.trackMisses);
+  function statRows(g) {
     const s = db.settings;
-    return STATS.filter(d => (d.key === 'miss' ? s.trackMisses : s.stats[d.key]));
+    return STATS.filter(d => (d.key === 'miss' ? missesOn(g) : s.stats[d.key]));
   }
   function renderGame(g) {
     const players = visiblePlayers(g);
-    const rows = statRows();
+    const rows = statRows(g);
     const prevScroll = $('#gridwrap') ? [$('#gridwrap').scrollLeft, $('#gridwrap').scrollTop] : null;
     app.innerHTML = `
       <header class="bar game-bar">
@@ -859,7 +862,7 @@
     const all = tally(g);
     const any = k => Object.entries(all).some(([p, r]) => p !== 'opp' && r[k] > 0);
     const show = k => s.stats[k] || any(k);
-    const misses = s.trackMisses || g.events.some(e => e.s === 'miss');
+    const misses = missesOn(g) || g.events.some(e => e.s === 'miss');
     const fgm = r => r.m2 + r.m3, fga = r => r.m2 + r.m3 + r.x2 + r.x3;
     const cols = [];
     if (show('pts') || misses) cols.push({ h: 'PTS', f: r => r.pts, cls: 'pts' });
@@ -1701,8 +1704,10 @@
         <section class="card">
           <h2>Game Options</h2>
           <div class="toggle-list">
-            <label class="toggle"><span>Track missed shots<small>Adds a Missed row (FT, 2PT, 3PT) for shooting percentages.</small></span>
+            <label class="toggle"><span>Track missed shots — our games<small>Adds a Missed row (FT, 2PT, 3PT) for shooting percentages.</small></span>
               <input type="checkbox" data-setting="trackMisses" ${s.trackMisses ? 'checked' : ''}></label>
+            <label class="toggle"><span>Track missed shots — scouting games<small>Same Missed row in scouting games.</small></span>
+              <input type="checkbox" data-setting="trackMissesScouting" ${s.trackMissesScouting ? 'checked' : ''}></label>
             <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with FT / 2PT / 3PT buttons.</small></span>
               <input type="checkbox" data-setting="trackOpponent" ${s.trackOpponent ? 'checked' : ''}></label>
             <label class="toggle"><span>Chart shot locations — our games<small>After a 2PT or 3PT tap (made or missed), tap the court where the shot came from. Free throws aren't charted.</small></span>
