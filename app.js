@@ -261,10 +261,14 @@
       ? `<circle class="dot made" cx="${r2(fx)}" cy="${r2(fy)}" r=".85"/>`
       : `<circle class="dot miss" cx="${r2(fx)}" cy="${r2(fy)}" r=".7"/>`;
   }
-  function courtSVG(inner = '', attrs = '') {
+  // Area inside the 3-point line, and everything behind it (court minus that area).
+  const ARC_INSIDE = 'M5.25 0V5.25A19.75 19.75 0 0 0 44.75 5.25V0Z';
+  const ARC_OUTSIDE = 'M0 0H50V42H0Z' + ARC_INSIDE;
+  function courtSVG(inner = '', attrs = '', under = '') {
     return `<svg class="court" viewBox="-0.6 -0.6 51.2 43.2" preserveAspectRatio="xMidYMid meet" ${attrs}>
       <rect class="c-floor" x="0" y="0" width="50" height="42"/>
       <rect class="c-paint" x="19" y="0" width="12" height="19"/>
+      ${under}
       <g class="c-lines">
         <rect x="0" y="0" width="50" height="42"/>
         <rect x="19" y="0" width="12" height="19"/>
@@ -792,7 +796,7 @@
           </span>
           <button class="icon-btn plain" data-act="close-modal" aria-label="Cancel — don't save this shot">${ic('x')}</button>
         </div>
-        <div class="cs-court" id="cs-court">${courtSVG('<g id="cs-mark"></g>', 'data-act="cs-tap" aria-label="Tap where the shot was taken"')}</div>
+        <div class="cs-court" id="cs-court">${courtSVG('<g id="cs-mark"></g>', 'data-act="cs-tap" aria-label="Tap where the shot was taken"', '<path id="cs-shade" class="c-shade" fill-rule="evenodd"/>')}</div>
         <div class="cs-foot" id="cs-foot"></div>
       </div>`);
     updateCourtSheet();
@@ -802,6 +806,8 @@
     const g = getGame(ps.gid);
     const p = g.players.find(x => x.id === ps.pid) || {};
     $('#cs-title').innerHTML = `<b>${esc(playerTag(p))}</b><span>${ps.stat === 'miss' ? 'Missed' : 'Made'} ${ps.v}PT · tap where it was taken</span>`;
+    // Grey out the side of the arc that doesn't match: behind it for a 2, inside it for a 3.
+    $('#cs-shade').setAttribute('d', ps.v === 3 ? ARC_INSIDE : ARC_OUTSIDE);
     $('#cs-mark').innerHTML = ps.spot ? shotDot({ s: ps.stat, x: ps.spot.x, y: ps.spot.y }).replace('class="dot', 'class="dot pending') : '';
     const wrongSide = ps.spot ? spotDisagrees(ps.spot, ps.v) : 0;
     $('#cs-foot').innerHTML = wrongSide

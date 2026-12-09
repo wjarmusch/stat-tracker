@@ -691,12 +691,13 @@ table.box td.z { opacity: .4; font-weight: 700; }
 .rl:has(+ .cell.shot:not(.miss)) { color: var(--accent); }
 
 /* ---------- Shot charting & scouting ---------- */
-:root { --court-floor: #f4e6cc; --court-line: rgba(92, 62, 30, .6); }
-:root[data-theme="dark"] { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); } }
+:root { --court-floor: #f4e6cc; --court-line: rgba(92, 62, 30, .6); --court-shade: rgba(60, 50, 40, .28); }
+:root[data-theme="dark"] { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); --court-shade: rgba(0, 0, 0, .5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); --court-shade: rgba(0, 0, 0, .5); } }
 .court { display: block; width: 100%; height: auto; aspect-ratio: 51.2 / 43.2; }
 .court .c-floor { fill: var(--court-floor); }
 .court .c-paint { fill: var(--accent-soft); }
+.court .c-shade { fill: var(--court-shade); }
 .court .c-lines { fill: none; stroke: var(--court-line); stroke-width: .22; stroke-linecap: round; }
 .court .c-dash { stroke-dasharray: .9 .7; }
 .court .c-board { stroke-width: .45; }
