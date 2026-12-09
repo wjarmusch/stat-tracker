@@ -1,9 +1,10 @@
 'use strict';
 (() => {
   // ================= Constants =================
-  const APP_VERSION = 15; // keep in sync with VERSION in sw.js
+  const APP_VERSION = 16; // keep in sync with VERSION in sw.js
   const STORE_KEY = 'bstat.v1';
   const MAX_PLAYERS = 15;
+  const MAX_SCOUT = 20; // players in one scouting game
   const UNDO_LIMIT = 200;
 
   // Order here = row order in the live grid.
@@ -22,12 +23,13 @@
   const TOGGLEABLE = ['pts', 'oreb', 'dreb', 'ast', 'stl', 'blk', 'to', 'pf'];
 
   const defaults = () => ({
-    version: 1,
+    version: 2,
     settings: {
       teamName: 'My Team',
       stats: { pts: true, oreb: true, dreb: true, ast: true, stl: true, blk: true, to: false, pf: false },
       trackMisses: false,
       trackOpponent: false,
+      chartShots: false, // tap a half court to record where 2s and 3s were taken
       periodType: 'quarters',
       theme: 'auto',
       accent: '',     // team color (hex); '' = default orange
@@ -63,6 +65,7 @@
     image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
   };
   const ic = name => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -99,8 +102,12 @@
     d.settings.stats = { ...def.settings.stats, ...(d.settings.stats || {}) };
     d.roster = Array.isArray(d.roster) ? d.roster : [];
     d.games = Array.isArray(d.games) ? d.games : [];
-    d.games.forEach(g => { g.events ||= []; g.undo ||= []; g.players ||= []; });
-    d.version = 1;
+    d.games.forEach(g => {
+      g.events ||= []; g.undo ||= []; g.players ||= [];
+      // v2: games are 'ours' (default) or 'scouting'; events may carry x/y, players may carry a note.
+      g.gameType = g.gameType === 'scouting' ? 'scouting' : 'ours';
+    });
+    d.version = 2;
     return d;
   }
   function load() {
@@ -125,8 +132,16 @@
     const ot = n - reg;
     return ot === 1 ? 'OT' : 'OT' + ot;
   }
+  const isScouting = g => g?.gameType === 'scouting';
+  // Whose stats the game tracks: my team, or the team being scouted.
+  const teamLabel = g => (isScouting(g) ? g.opponent || 'Scouted team' : db.settings.teamName);
+  const oppLabel = g => (isScouting(g) ? 'Opponent' : g.opponent || 'Opponent');
+  const gameTitleText = g => (isScouting(g) ? 'Scouting: ' + (g.opponent || 'Opponent') : 'vs ' + (g.opponent || 'Opponent'));
+  const gameTitle = g => (isScouting(g) ? `<span class="scout-tag">Scouting:</span> ${esc(g.opponent || 'Opponent')}` : `vs ${esc(g.opponent || 'Opponent')}`);
   // Game keeps a snapshot of each player; live roster data wins when it still exists.
+  // Scouting games have their own players and never touch the roster.
   function gamePlayers(g) {
+    if (isScouting(g)) return g.players;
     return g.players.map(sp => {
       const r = db.roster.find(x => x.id === sp.id);
       if (r) { sp.name = r.name; sp.number = r.number; }
@@ -134,7 +149,9 @@
     });
   }
   const visiblePlayers = g => gamePlayers(g).filter(p => !p.hidden);
-  const playerTag = p => (p.number !== '' && p.number != null ? '#' + p.number + ' ' : '') + (p.name || 'Player');
+  const hasNum = p => p.number !== '' && p.number != null;
+  // A scouting player may be just a number ("#22"); otherwise fall back to "Player".
+  const playerTag = p => (hasNum(p) ? '#' + p.number + ' ' : '') + (p.name || (hasNum(p) ? '' : 'Player'));
 
   const blank = () => ({ pts: 0, m1: 0, m2: 0, m3: 0, x1: 0, x2: 0, x3: 0, oreb: 0, dreb: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0 });
   function tally(g, period) {
@@ -173,8 +190,8 @@
     g.undo.push(entry);
     if (g.undo.length > UNDO_LIMIT) g.undo.splice(0, g.undo.length - UNDO_LIMIT);
   }
-  function addEvent(g, p, s, v) {
-    const e = { id: uid(), p, s, v, q: g.period, t: Date.now() };
+  function addEvent(g, p, s, v, extra) {
+    const e = { id: uid(), p, s, v, q: g.period, t: Date.now(), ...extra };
     g.events.push(e);
     pushUndo(g, { type: 'add', id: e.id });
     save();
@@ -209,6 +226,59 @@
     return { text: 'Restored ' + describe(g, entry.ev), e: entry.ev };
   }
 
+  // ================= Court (high school half court, measured in feet) =================
+  // Shot spots are stored normalized on the event: x = 0 (left sideline) → 1 (right sideline)
+  // across 50 ft, y = 0 (baseline) → 1 (half-court line) over 42 ft. The basket is at x 0.5, y 0.125.
+  const COURT = {
+    W: 50, L: 42,        // half court: 50 ft wide, 42 ft from baseline to half-court line
+    rimX: 25, rimY: 5.25, // rim center: backboard 4 ft from baseline + 15 in
+    three: 19.75,        // 3-point line 19 ft 9 in from the rim center (straight down to the baseline at the corners)
+    laneL: 19, laneR: 31, // lane 12 ft wide
+    ftY: 19,             // free-throw line 15 ft from the backboard
+    cornerY: 10,         // a 3 taken within 10 ft of the baseline counts as a corner 3
+  };
+  const COURT_INFO = { units: 'normalized', widthFt: COURT.W, lengthFt: COURT.L, basket: { x: 0.5, y: COURT.rimY / COURT.L }, origin: 'x 0 = left sideline, y 0 = baseline under the basket, y 1 = half-court line' };
+  const toFt = e => [e.x * COURT.W, e.y * COURT.L];
+  const isLocated = e => e.x != null && e.y != null && (e.s === 'pts' || e.s === 'miss') && e.v > 1;
+  // Feet past the 3-point line (negative = inside the arc).
+  function pastArc(fx, fy) {
+    const dx = fx - COURT.rimX, dy = fy - COURT.rimY;
+    return (dy <= 0 ? Math.abs(dx) : Math.hypot(dx, dy)) - COURT.three;
+  }
+  const ZONES = [['paint', 'At rim / paint'], ['mid', 'Midrange'], ['c3', 'Corner 3'], ['w3', 'Wing / top 3']];
+  // The shot's value decides 2 vs 3; the spot decides which kind of 2 or 3.
+  function zoneOf(e) {
+    const [fx, fy] = toFt(e);
+    if (e.v === 3) return fy < COURT.cornerY ? 'c3' : 'w3';
+    return fx >= COURT.laneL && fx <= COURT.laneR && fy <= COURT.ftY ? 'paint' : 'mid';
+  }
+  const zoneName = k => (ZONES.find(z => z[0] === k) || [, ''])[1];
+  const r2 = n => Math.round(n * 100) / 100;
+  function shotDot(e) {
+    const [fx, fy] = toFt(e);
+    return e.s === 'pts'
+      ? `<circle class="dot made" cx="${r2(fx)}" cy="${r2(fy)}" r=".85"/>`
+      : `<circle class="dot miss" cx="${r2(fx)}" cy="${r2(fy)}" r=".7"/>`;
+  }
+  function courtSVG(inner = '', attrs = '') {
+    return `<svg class="court" viewBox="-0.6 -0.6 51.2 43.2" preserveAspectRatio="xMidYMid meet" ${attrs}>
+      <rect class="c-floor" x="0" y="0" width="50" height="42"/>
+      <rect class="c-paint" x="19" y="0" width="12" height="19"/>
+      <g class="c-lines">
+        <rect x="0" y="0" width="50" height="42"/>
+        <rect x="19" y="0" width="12" height="19"/>
+        <path d="M19 19A6 6 0 0 0 31 19"/>
+        <path class="c-dash" d="M19 19A6 6 0 0 1 31 19"/>
+        <path d="M5.25 0V5.25A19.75 19.75 0 0 0 44.75 5.25V0"/>
+        <path d="M19 42A6 6 0 0 1 31 42"/>
+        <path d="M19 7h-.7M31 7h.7M19 11h-.7M31 11h.7M19 14h-.7M31 14h.7"/>
+        <path class="c-board" d="M22 4H28"/>
+        <circle cx="25" cy="5.25" r=".75"/>
+      </g>
+      ${inner}
+    </svg>`;
+  }
+
   // ================= UI infrastructure =================
   const app = $('#app');
   const modal = $('#modal');
@@ -216,6 +286,8 @@
   let view = 'games';
   let gameId = null;
   let boxFilter = 0;
+  let boxTab = 'box';    // box score screen: 'box' or 'chart'
+  let chartPlayer = '';  // shot chart: '' = all players
   let toastTimer = null;
 
   function toast(text, undoable = false) {
@@ -260,7 +332,7 @@
     if (view === 'game' || view === 'box') {
       const g = getGame(id);
       if (!g) { location.hash = '#/'; return; }
-      if (gameId !== id) boxFilter = 0;
+      if (gameId !== id) { boxFilter = 0; boxTab = 'box'; chartPlayer = ''; }
       gameId = id;
       view === 'game' ? renderGame(g) : renderBox(g);
     } else if (view === 'settings') renderSettings();
@@ -310,7 +382,7 @@
       : `<span>${s.team}</span><span class="lbl">pts</span>`;
     return `<li class="game-card">
       <button class="game-open" data-act="go" data-to="#/game/${g.id}">
-        <div class="gc-opp">vs ${esc(g.opponent || 'Opponent')}</div>
+        <div class="gc-opp">${gameTitle(g)}</div>
         <div class="gc-date">${esc(fmtDate(g.date))}${g.final ? ' · <span class="gc-final">Final</span>' : ''}</div>
         ${topScorer(g)}
         <div class="gc-score">${score}</div>
@@ -326,9 +398,13 @@
       <form id="new-game-form">
         <div class="modal-body" style="padding:0">
           <h2>New Game</h2>
+          <span class="seg gtype">
+            <label><input type="radio" name="gtype" value="ours" checked>Our game</label>
+            <label><input type="radio" name="gtype" value="scouting">Scouting</label>
+          </span>
           <label class="field">Date <input type="date" name="date" value="${today()}" required></label>
-          <label class="field">Opponent <input type="text" name="opponent" placeholder="e.g. Eagles" autocomplete="off"></label>
-          <div class="field">Who's playing?
+          <label class="field"><span id="ng-opp-lbl">Opponent</span> <input type="text" name="opponent" placeholder="e.g. Eagles" autocomplete="off"></label>
+          <div class="field" id="ng-ours">Who's playing?
             <ul class="check-list">
               ${players.map(p => `<li><label>
                 <input type="checkbox" name="p" value="${p.id}" ${p.active !== false ? 'checked' : ''}>
@@ -336,6 +412,10 @@
               </label></li>`).join('')}
             </ul>
           </div>
+          <label class="field" id="ng-scout" hidden>Their players · one per line, number first (name optional)
+            <textarea class="ta" name="scoutPlayers" rows="5" placeholder="22 Swander&#10;3&#10;10 Miller" autocapitalize="words" autocomplete="off"></textarea>
+            <span class="hint" style="margin:0;font-weight:400">Scouting players stay in this game only and are never added to your roster or season stats.</span>
+          </label>
           <div class="modal-actions">
             <button type="button" class="btn" data-act="close-modal">Cancel</button>
             <button type="submit" class="btn primary">Start Game</button>
@@ -345,14 +425,24 @@
   }
   function createGame(form) {
     const fd = new FormData(form);
+    const scouting = fd.get('gtype') === 'scouting';
     const playing = new Set(fd.getAll('p'));
+    let players;
+    if (scouting) {
+      players = parseScoutText(fd.get('scoutPlayers')).slice(0, MAX_SCOUT)
+        .map(p => ({ id: uid(), name: p.name, number: p.number, hidden: false }));
+      if (!players.length) { alert('Add at least one player, such as “22 Swander” or just “22”.'); return; }
+    } else {
+      players = db.roster.map(r => ({ id: r.id, name: r.name, number: r.number, hidden: !playing.has(r.id) }));
+    }
     const g = {
       id: uid(), created: Date.now(),
+      gameType: scouting ? 'scouting' : 'ours',
       date: fd.get('date') || today(),
       opponent: String(fd.get('opponent') || '').trim(),
       periodType: db.settings.periodType,
       period: 1, numPeriods: db.settings.periodType === 'halves' ? 2 : 4,
-      players: db.roster.map(r => ({ id: r.id, name: r.name, number: r.number, hidden: !playing.has(r.id) })),
+      players,
       events: [], undo: [],
     };
     db.games.push(g);
@@ -374,7 +464,7 @@
         <div class="gb-left">
           <button class="icon-btn plain" data-act="go" data-to="#/" aria-label="All games">${ic('back')}</button>
           <div class="matchup">
-            <div class="mu-opp">vs ${esc(g.opponent || 'Opponent')}</div>
+            <div class="mu-opp">${gameTitle(g)}</div>
             <div class="mu-date">${esc(fmtDate(g.date, { month: 'short', day: 'numeric', year: 'numeric' }))}</div>
           </div>
         </div>
@@ -414,7 +504,8 @@
     let h = `<div class="grid${arranging ? ' arranging' : ''}${current()?.final ? ' locked' : ''}" style="grid-template-columns:${cols};grid-template-rows:${trs}">`;
     h += `<div class="corner"><button id="corner" data-act="grid-scope" aria-label="Switch between whole game and this quarter"></button></div>`;
     players.forEach(p => {
-      h += `<div class="ph" data-pid="${p.id}"><span class="ph-grip">${ic('grip')}</span><span class="ph-num">${numTag(p.number)}</span><span class="ph-name">${esc(p.name || 'Player')}</span></div>`;
+      // Tap a player's name for their note (not while arranging, where it's a drag handle).
+      h += `<div class="ph${p.note ? ' has-note' : ''}" data-pid="${p.id}"${arranging ? '' : ` data-act="player-sheet" role="button" aria-label="Note for ${esc(playerTag(p))}"`}><span class="ph-grip">${ic('grip')}</span><span class="ph-num">${numTag(p.number)}</span><span class="ph-name">${esc(p.name || (hasNum(p) ? '' : 'Player'))}</span></div>`;
     });
     for (const s of rows) {
       h += `<div class="rl"><span class="rl-long">${s.label}</span><span class="rl-short">${s.short}</span></div>`;
@@ -466,9 +557,9 @@
     const s = scores(g);
     $('#scorebox').innerHTML = `
       <div class="sb">
-        ${logoImg('sm')}<div class="sc team"><span class="sc-name">${esc(db.settings.teamName)}</span><span class="sc-val">${s.team}</span></div>
+        ${isScouting(g) ? '' : logoImg('sm')}<div class="sc team"><span class="sc-name">${esc(teamLabel(g))}</span><span class="sc-val">${s.team}</span></div>
         ${db.settings.trackOpponent ? `<span class="sb-dash"></span>
-        <div class="sc opp"><span class="sc-name">${esc(g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span></div>` : ''}
+        <div class="sc opp"><span class="sc-name">${esc(isScouting(g) ? 'Opp' : g.opponent || 'Opp')}</span><span class="sc-val">${s.opp}</span></div>` : ''}
       </div>
       ${db.settings.trackOpponent && !g.final ? `<div class="opp-btns" aria-label="Opponent score">
           <button data-act="opp-minus" ${s.opp ? '' : 'disabled'} aria-label="Remove last opponent basket">${ic('minus')}</button>
@@ -608,15 +699,17 @@
   }
 
   function playersModal(g) {
+    const scouting = isScouting(g);
     const inGame = new Map(gamePlayers(g).map(p => [p.id, p]));
     const t = tally(g);
-    const list = [
+    const list = scouting ? g.players : [
       ...db.roster.map(r => inGame.get(r.id) || { id: r.id, name: r.name, number: r.number, hidden: true, notInGame: true }),
       ...[...inGame.values()].filter(p => !db.roster.some(r => r.id === p.id)),
     ];
     openModal(`
       <h2>Players This Game</h2>
-      <p class="hint" style="margin:0">Uncheck players who aren't playing. Their stats are kept if they have any.</p>
+      <p class="hint" style="margin:0">Uncheck players who aren't playing. Their stats are kept if they have any.
+        Tap a player's name in the grid to add a note${scouting ? ' or fix their number' : ''}.</p>
       <ul class="check-list">
         ${list.map(p => {
           const r = t[p.id];
@@ -628,10 +721,129 @@
           </label></li>`;
         }).join('')}
       </ul>
+      ${scouting ? `<label class="field">Add players · one per line
+        <textarea class="ta" id="scout-add" rows="2" placeholder="24 Jones" autocapitalize="words" autocomplete="off"></textarea></label>` : ''}
       <div class="modal-actions">
-        <button class="btn" data-act="go" data-to="#/settings">Edit Roster</button>
+        ${scouting ? `<button class="btn" data-act="scout-add" ${g.players.length >= MAX_SCOUT ? 'disabled' : ''}>${ic('plus')}<span>Add Players</span></button>`
+          : `<button class="btn" data-act="go" data-to="#/settings">Edit Roster</button>`}
         <button class="btn primary" data-act="close-modal">Done</button>
       </div>`);
+  }
+  function addScoutPlayers(g) {
+    const list = parseScoutText($('#scout-add')?.value);
+    if (!list.length) { $('#scout-add')?.focus(); return; }
+    const room = MAX_SCOUT - g.players.length;
+    for (const p of list.slice(0, room)) g.players.push({ id: uid(), name: p.name, number: p.number, hidden: false });
+    save();
+    renderGame(g);
+    playersModal(g);
+    toast(list.length > room ? `Added ${room} — a scouting game holds ${MAX_SCOUT} players` : `Added ${list.length} player${list.length === 1 ? '' : 's'}`);
+  }
+
+  // ----- Player note (both game types); scouting games can also fix number/name here -----
+  function playerSheet(g, pid) {
+    const p = g.players.find(x => x.id === pid);
+    if (!p) return;
+    const scouting = isScouting(g);
+    openModal(`
+      <h2>${numTag(p.number)} ${esc(p.name || 'Player')}</h2>
+      ${scouting ? `<div class="ps-id">
+        <label class="field">Number <input type="text" id="ps-num" value="${esc(p.number)}" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+        <label class="field" style="flex:1">Name <input type="text" id="ps-name" value="${esc(p.name)}" placeholder="Optional" autocapitalize="words" autocomplete="off"></label>
+      </div>` : ''}
+      <label class="field">Note <input type="text" id="ps-note" value="${esc(p.note || '')}" maxlength="120" placeholder="e.g. lefty, always drives right" autocomplete="off"></label>
+      <div class="modal-actions">
+        <button class="btn" data-act="close-modal">Cancel</button>
+        <button class="btn primary" data-act="player-save" data-pid="${p.id}">Save</button>
+      </div>`);
+    const note = $('#ps-note');
+    note.focus();
+    note.setSelectionRange(note.value.length, note.value.length);
+  }
+  function savePlayerSheet(g, pid) {
+    const p = g.players.find(x => x.id === pid);
+    if (!p) return;
+    const note = $('#ps-note').value.trim();
+    if (note) p.note = note; else delete p.note;
+    if (isScouting(g)) {
+      p.number = $('#ps-num').value.trim();
+      p.name = $('#ps-name').value.trim();
+    }
+    save();
+    closeModal();
+    renderGame(g);
+  }
+
+  // ----- Shot location sheet -----
+  // Opens after a 2PT/3PT (made or missed) tap when "Chart shot locations" is on.
+  // One tap on the court saves the shot with its spot; Skip saves it without one.
+  let pendingShot = null;
+  function courtSheet(g, pid, stat, v) {
+    pendingShot = { gid: g.id, pid, stat, v, spot: null };
+    modal.classList.add('court');
+    openModal(`
+      <div class="cs">
+        <div class="cs-head">
+          <div class="cs-title" id="cs-title"></div>
+          <span class="seg cs-val" aria-label="Shot value">
+            <label><input type="radio" name="cs-v" value="2" ${v === 2 ? 'checked' : ''}>2PT</label>
+            <label><input type="radio" name="cs-v" value="3" ${v === 3 ? 'checked' : ''}>3PT</label>
+          </span>
+          <button class="icon-btn plain" data-act="close-modal" aria-label="Cancel — don't save this shot">${ic('x')}</button>
+        </div>
+        <div class="cs-court" id="cs-court">${courtSVG('<g id="cs-mark"></g>', 'data-act="cs-tap" aria-label="Tap where the shot was taken"')}</div>
+        <div class="cs-foot" id="cs-foot"></div>
+      </div>`);
+    updateCourtSheet();
+  }
+  function updateCourtSheet() {
+    const ps = pendingShot; if (!ps) return;
+    const g = getGame(ps.gid);
+    const p = g.players.find(x => x.id === ps.pid) || {};
+    $('#cs-title').innerHTML = `<b>${esc(playerTag(p))}</b><span>${ps.stat === 'miss' ? 'Missed' : 'Made'} ${ps.v}PT · tap where it was taken</span>`;
+    $('#cs-mark').innerHTML = ps.spot ? shotDot({ s: ps.stat, x: ps.spot.x, y: ps.spot.y }).replace('class="dot', 'class="dot pending') : '';
+    const wrongSide = ps.spot ? spotDisagrees(ps.spot, ps.v) : 0;
+    $('#cs-foot').innerHTML = wrongSide
+      ? `<div class="cs-warn">${wrongSide === 3 ? 'That spot is behind the arc.' : 'That spot is inside the arc.'}</div>
+         <div class="cs-btns">
+           <button class="btn" data-act="cs-save" data-v="${ps.v}">Keep ${ps.v}PT</button>
+           <button class="btn primary" data-act="cs-save" data-v="${wrongSide}">Save as ${wrongSide}PT</button>
+         </div>`
+      : ps.spot // value switched after tapping a spot: confirm instead of saving behind their back
+        ? `<div class="cs-btns"><button class="btn" data-act="cs-skip">Skip spot</button><button class="btn primary" data-act="cs-save" data-v="${ps.v}">Save ${ps.v}PT</button></div>`
+        : `<div class="cs-btns"><button class="btn" data-act="cs-skip">Skip — save without a spot</button></div>`;
+  }
+  // 3 = a "2PT" spot that's clearly behind the arc, 2 = a "3PT" spot clearly inside it, 0 = fine.
+  // Half a foot of slack so taps on the line don't nag.
+  function spotDisagrees(spot, v) {
+    const d = pastArc(spot.x * COURT.W, spot.y * COURT.L);
+    if (v === 2 && d > 0.5) return 3;
+    if (v === 3 && d < -0.5) return 2;
+    return 0;
+  }
+  function courtTap(svg, ev) {
+    const ps = pendingShot; if (!ps) return;
+    const pt = svg.createSVGPoint();
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    const ft = pt.matrixTransform(svg.getScreenCTM().inverse());
+    if (ft.x < -0.6 || ft.x > COURT.W + 0.6 || ft.y < -0.6 || ft.y > COURT.L + 0.6) return;
+    const clamp = n => Math.max(0, Math.min(1, n));
+    ps.spot = { x: Math.round(clamp(ft.x / COURT.W) * 1000) / 1000, y: Math.round(clamp(ft.y / COURT.L) * 1000) / 1000 };
+    if (spotDisagrees(ps.spot, ps.v)) updateCourtSheet(); // warn, don't block
+    else saveShot(ps.v);
+  }
+  function saveShot(v, withSpot = true) {
+    const ps = pendingShot; if (!ps) return;
+    pendingShot = null;
+    closeModal();
+    const g = getGame(ps.gid);
+    if (!g) return;
+    commitAdd(g, ps.pid, ps.stat, v, withSpot && ps.spot ? { x: ps.spot.x, y: ps.spot.y } : undefined);
+  }
+  function commitAdd(g, pid, stat, v, extra) {
+    const e = addEvent(g, pid, stat, v, extra);
+    if (view === 'game') { updateGame(g); flash($(`.cell[data-pid="${pid}"][data-stat="${stat}"]`)); }
+    toast(describe(g, e), true);
   }
 
   // ================= Box score =================
@@ -681,8 +893,10 @@
     const s = scores(g);
     const ps = periodScores(g);
     const { players, total, cols } = boxData(g, boxFilter);
-    const team = db.settings.teamName;
+    const team = teamLabel(g);
     const filterLabel = boxFilter ? periodLabel(g, boxFilter) : 'Full Game';
+    const hasChart = g.events.some(isLocated);
+    if (!hasChart) boxTab = 'box';
     app.innerHTML = `
       <header class="bar">
         <button class="icon-btn plain" data-act="go" data-to="#/game/${g.id}" aria-label="Back to game">${ic('back')}</button>
@@ -697,9 +911,9 @@
       <main class="page"><div class="page-inner" style="max-width:1100px">
         <div class="box-head hero">
           <div class="brand">
-            ${logoImg('xl')}
+            ${isScouting(g) ? '' : logoImg('xl')}
             <div>
-              <div class="box-title">${esc(team)} vs ${esc(g.opponent || 'Opponent')}</div>
+              <div class="box-title">${isScouting(g) ? gameTitle(g) : `${esc(team)} vs ${esc(g.opponent || 'Opponent')}`}</div>
               <div class="box-sub">${esc(fmtDate(g.date))}</div>
             </div>
           </div>
@@ -715,11 +929,16 @@
           <thead><tr><th class="name">Team</th>${ps.map(p => `<th>${p.label}</th>`).join('')}<th>Total</th></tr></thead>
           <tbody>
             <tr><td class="name">${esc(team)}</td>${ps.map(p => `<td>${p.team}</td>`).join('')}<td class="pts">${s.team}</td></tr>
-            ${s.hasOpp ? `<tr><td class="name">${esc(g.opponent || 'Opponent')}</td>${ps.map(p => `<td>${p.opp}</td>`).join('')}<td><b>${s.opp}</b></td></tr>` : ''}
+            ${s.hasOpp ? `<tr><td class="name">${esc(oppLabel(g))}</td>${ps.map(p => `<td>${p.opp}</td>`).join('')}<td><b>${s.opp}</b></td></tr>` : ''}
           </tbody>
         </table></div>
 
-        <div class="filter-chips seg-ctl">
+        ${hasChart ? `<div class="seg-ctl box-tabs">
+          <button class="chip${boxTab === 'box' ? ' on' : ''}" data-act="box-tab" data-t="box">${ic('table')}<span>Box Score</span></button>
+          <button class="chip${boxTab === 'chart' ? ' on' : ''}" data-act="box-tab" data-t="chart">${ic('target')}<span>Shot Chart</span></button>
+        </div>` : ''}
+
+        ${boxTab === 'chart' ? shotChartHTML(g) : `<div class="filter-chips seg-ctl">
           <button class="chip${boxFilter === 0 ? ' on' : ''}" data-act="box-filter" data-n="0">Full Game</button>
           ${ps.map((p, i) => `<button class="chip${boxFilter === i + 1 ? ' on' : ''}" data-act="box-filter" data-n="${i + 1}">${p.label}</button>`).join('')}
         </div>
@@ -727,12 +946,63 @@
         <div class="table-wrap"><table class="box">
           <thead><tr><th></th><th class="name">Player · ${esc(filterLabel)}</th>${cols.map(c => `<th${c.title ? ` title="${c.title}"` : ''}>${c.h}</th>`).join('')}</tr></thead>
           <tbody>
-            ${players.map(p => `<tr><td class="jn">${esc(p.number)}</td><td class="name">${esc(p.name || 'Player')}</td>
+            ${players.map(p => `<tr><td class="jn">${esc(p.number)}</td><td class="name">${esc(p.name || (isScouting(g) ? '#' + p.number : 'Player'))}${p.note ? `<small class="pnote">${esc(p.note)}</small>` : ''}</td>
               ${cols.map(c => { const v = c.f(p.r); const z = v === 0 || v === '–' || v === '0-0'; return `<td class="${c.cls && !z ? c.cls : ''}${z ? ' z' : ''}">${z ? '·' : v}</td>`; }).join('')}</tr>`).join('')}
             <tr class="total"><td></td><td class="name">Team</td>${cols.map(c => `<td>${c.f(total)}</td>`).join('')}</tr>
           </tbody>
-        </table></div>
+        </table></div>`}
       </div></main>`;
+  }
+
+  // ----- Shot chart (box score tab) -----
+  function chartShots(g) {
+    return g.events.filter(e => isLocated(e) && e.p !== 'opp' && (!boxFilter || e.q === boxFilter) && (!chartPlayer || e.p === chartPlayer));
+  }
+  function zoneRows(shots) {
+    const rows = ZONES.map(([k, label]) => ({ k, label, m: 0, a: 0 }));
+    for (const e of shots) {
+      const r = rows.find(x => x.k === zoneOf(e));
+      r.a++; if (e.s === 'pts') r.m++;
+    }
+    return rows;
+  }
+  function shotChartHTML(g) {
+    const ps = periodScores(g);
+    const shooters = gamePlayers(g).filter(p => g.events.some(e => e.p === p.id && isLocated(e)));
+    if (chartPlayer && !shooters.some(p => p.id === chartPlayer)) chartPlayer = '';
+    const shots = chartShots(g);
+    const rows = zoneRows(shots);
+    const made = shots.filter(e => e.s === 'pts').length;
+    const threes = shots.filter(e => e.v === 3), made3 = threes.filter(e => e.s === 'pts').length;
+    // Shots logged without a spot (Skip, or before charting was on) for the same filters.
+    const unplaced = g.events.filter(e => (e.s === 'pts' || e.s === 'miss') && e.v > 1 && e.p !== 'opp' && !isLocated(e)
+      && (!boxFilter || e.q === boxFilter) && (!chartPlayer || e.p === chartPlayer)).length;
+    const who = chartPlayer ? playerTag(shooters.find(p => p.id === chartPlayer)) : 'All players';
+    return `
+      <div class="filter-chips seg-ctl">
+        <button class="chip${boxFilter === 0 ? ' on' : ''}" data-act="box-filter" data-n="0">Full Game</button>
+        ${ps.map((p, i) => `<button class="chip${boxFilter === i + 1 ? ' on' : ''}" data-act="box-filter" data-n="${i + 1}">${p.label}</button>`).join('')}
+      </div>
+      <div class="filter-chips seg-ctl">
+        <button class="chip${!chartPlayer ? ' on' : ''}" data-act="chart-player" data-pid="">All</button>
+        ${shooters.map(p => `<button class="chip${chartPlayer === p.id ? ' on' : ''}" data-act="chart-player" data-pid="${p.id}">${p.number !== '' && p.number != null ? '#' + esc(p.number) : esc(p.name || 'Player')}${p.number !== '' && p.number != null && p.name ? ' ' + esc(p.name.split(' ').slice(-1)[0]) : ''}</button>`).join('')}
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <div><b>${esc(who)}</b> · ${esc(boxFilter ? periodLabel(g, boxFilter) : 'Full Game')}</div>
+          <div class="chart-sum">FG ${made}-${shots.length} <span>${pct(made, shots.length)}</span> · 3PT ${made3}-${threes.length} <span>${pct(made3, threes.length)}</span></div>
+        </div>
+        <div class="chart-court">${courtSVG(shots.map(shotDot).join(''), 'role="img" aria-label="Shot chart"')}</div>
+        <div class="chart-legend"><span><i class="lg made"></i>Made</span><span><i class="lg miss"></i>Missed</span>
+          ${unplaced ? `<span class="muted">${unplaced} shot${unplaced === 1 ? '' : 's'} without a spot not shown</span>` : ''}</div>
+      </div>
+      <div class="table-wrap"><table class="box">
+        <thead><tr><th class="name">Zone</th><th>FGM-FGA</th><th>FG%</th></tr></thead>
+        <tbody>
+          ${rows.map(r => `<tr><td class="name">${r.label}</td><td class="${r.a ? '' : 'z'}">${r.a ? `${r.m}-${r.a}` : '·'}</td><td class="${r.a ? '' : 'z'}">${pct(r.m, r.a)}</td></tr>`).join('')}
+          <tr class="total"><td class="name">Total</td><td>${made}-${shots.length}</td><td>${pct(made, shots.length)}</td></tr>
+        </tbody>
+      </table></div>`;
   }
 
   // ----- Exports -----
@@ -747,15 +1017,16 @@
   }
   function boxText(g) {
     const s = scores(g);
-    const team = db.settings.teamName;
-    const opp = g.opponent || 'Opponent';
+    const team = teamLabel(g);
+    const opp = oppLabel(g);
     const { players, total, cols } = boxData(g, 0);
     const lines = [];
-    lines.push(s.hasOpp ? `${team} ${s.team}, ${opp} ${s.opp} (${resultOf(s)})` : `${team} vs ${opp}: ${s.team} PTS`);
+    if (isScouting(g)) lines.push(`SCOUTING: ${team}` + (s.hasOpp ? ` ${s.team}, ${opp} ${s.opp}` : `: ${s.team} PTS`));
+    else lines.push(s.hasOpp ? `${team} ${s.team}, ${opp} ${s.opp} (${resultOf(s)})` : `${team} vs ${opp}: ${s.team} PTS`);
     lines.push(fmtDate(g.date));
     lines.push(periodScores(g).map(p => `${p.label}: ${p.team}${s.hasOpp ? '-' + p.opp : ''}`).join(' · '));
     lines.push('');
-    for (const p of players) lines.push(`${playerTag(p)}: ${statLine(p.r, cols)}`);
+    for (const p of players) lines.push(`${playerTag(p)}: ${statLine(p.r, cols)}${p.note ? ` (${p.note})` : ''}`);
     lines.push('');
     lines.push(`Team: ${statLine(total, cols)}`);
     return lines.join('\n');
@@ -768,17 +1039,29 @@
     const row = a => a.map(q).join(',');
     const s = scores(g);
     const { players, total, cols } = boxData(g, 0);
+    const notes = players.some(p => p.note);
     const out = [];
-    out.push(row([db.settings.teamName + ' vs ' + (g.opponent || 'Opponent'), g.date]));
+    out.push(row([isScouting(g) ? 'Scouting: ' + teamLabel(g) : db.settings.teamName + ' vs ' + (g.opponent || 'Opponent'), g.date]));
     out.push('');
-    out.push(row(['#', 'Player', ...cols.map(c => c.h)]));
-    for (const p of players) out.push(row([p.number, p.name, ...cols.map(c => c.f(p.r))]));
+    out.push(row(['#', 'Player', ...cols.map(c => c.h), ...(notes ? ['Note'] : [])]));
+    for (const p of players) out.push(row([p.number, p.name, ...cols.map(c => c.f(p.r)), ...(notes ? [p.note || ''] : [])]));
     out.push(row(['', 'Team', ...cols.map(c => c.f(total))]));
     out.push('');
     const ps = periodScores(g);
     out.push(row(['', 'Scoring', ...ps.map(p => p.label), 'Total']));
-    out.push(row(['', db.settings.teamName, ...ps.map(p => p.team), s.team]));
-    if (s.hasOpp) out.push(row(['', g.opponent || 'Opponent', ...ps.map(p => p.opp), s.opp]));
+    out.push(row(['', teamLabel(g), ...ps.map(p => p.team), s.team]));
+    if (s.hasOpp) out.push(row(['', oppLabel(g), ...ps.map(p => p.opp), s.opp]));
+    // Second section: one row per charted shot. x/y are 0–1 (x across the court, y from the baseline; basket at 0.5, 0.125).
+    const shots = g.events.filter(e => isLocated(e) && e.p !== 'opp');
+    if (shots.length) {
+      const byId = Object.fromEntries(gamePlayers(g).map(p => [p.id, p]));
+      out.push('', row(['SHOTS']));
+      out.push(row(['#', 'Player', 'Quarter', 'Value', 'Result', 'x', 'y', 'Zone']));
+      for (const e of shots) {
+        const p = byId[e.p] || {};
+        out.push(row([p.number, p.name, periodLabel(g, e.q), e.v, e.s === 'pts' ? 'made' : 'missed', e.x, e.y, zoneName(zoneOf(e))]));
+      }
+    }
     // Excel formula-injection guard is unnecessary: values are numbers or user's own names.
     return out.join('\r\n');
   }
@@ -809,8 +1092,8 @@
     const W = 1080;
     const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif';
     const s = scores(g);
-    const team = db.settings.teamName || 'Team';
-    const opp = g.opponent || 'Opponent';
+    const team = teamLabel(g) || 'Team';
+    const opp = oppLabel(g);
     const { players, total, cols } = boxData(g, 0);
     const ps = periodScores(g);
     const base = db.settings.accent || DEFAULT_ACCENT;
@@ -818,7 +1101,7 @@
     const band = rgbToHex(readableOn(base, '#ffffff', -1));
     const onBand = contrast(hexToRgb(band), [255, 255, 255]) >= contrast(hexToRgb(band), [20, 20, 22]) ? '#ffffff' : '#141416';
     let logo = null;
-    if (db.settings.logo) {
+    if (db.settings.logo && !isScouting(g)) {
       logo = new Image(); logo.src = db.settings.logo;
       try { await logo.decode(); } catch { logo = null; }
     }
@@ -848,7 +1131,7 @@
     }
     const scoreW = 330;
     font(800, 44); text(fit(team, W - tx - scoreW - PAD), tx, 98, 'left', onBand);
-    font(600, 30); x.globalAlpha = .85; text(fit('vs ' + opp, W - tx - scoreW - PAD), tx, 142, 'left', onBand);
+    font(600, 30); x.globalAlpha = .85; text(fit(isScouting(g) ? 'Scouting report' : 'vs ' + opp, W - tx - scoreW - PAD), tx, 142, 'left', onBand);
     font(500, 24); text(fmtDate(g.date), tx, 182, 'left', onBand); x.globalAlpha = 1;
     font(800, 78);
     const scoreText = s.hasOpp ? `${s.team}–${s.opp}` : `${s.team}`;
@@ -921,8 +1204,15 @@
   }
   const gameFileName = (g, ext) => `${g.date || 'game'}-${slug(g.opponent)}.${ext}`;
   function exportGame(g) {
+    // version 2: adds gameType, shot spots (events[].x/y, see `court`) and player notes (players[].note).
     const players = gamePlayers(g);
-    const payload = { type: 'bstat-game', version: 1, exported: new Date().toISOString(), team: db.settings.teamName, game: { ...g, players } };
+    const gameType = isScouting(g) ? 'scouting' : 'ours';
+    const payload = {
+      type: 'bstat-game', version: 2, gameType, exported: new Date().toISOString(), team: db.settings.teamName,
+      ...(gameType === 'scouting' ? { scoutedTeam: g.opponent || '' } : {}),
+      court: COURT_INFO,
+      game: { ...g, gameType, players },
+    };
     shareFile(gameFileName(g, 'json'), 'application/json', JSON.stringify(payload, null, 1));
   }
   function exportBackup() {
@@ -933,15 +1223,20 @@
     let data;
     try { data = JSON.parse(await file.text()); } catch { alert("That file couldn't be read. Choose a Bench Book .json file."); return; }
     if (data && data.type === 'bstat-game' && data.game && Array.isArray(data.game.events)) {
+      // Version 1 files have no gameType: they're always our own games.
+      if (!data.game.gameType && data.gameType) data.game.gameType = data.gameType;
       const g = migrate({ games: [data.game] }).games[0];
       const existing = getGame(g.id);
-      if (existing && !confirm(`This game (vs ${g.opponent || 'Opponent'}, ${fmtDate(g.date)}) is already here. Replace it with the imported copy?`)) return;
-      mapGameToRoster(g);
-      // Bring in any players we don't have yet so names stay editable here.
-      for (const p of g.players) {
-        if (!db.roster.some(r => r.id === p.id) && db.roster.length < MAX_PLAYERS && !p.hidden) {
-          const same = db.roster.find(r => r.name === p.name && String(r.number) === String(p.number));
-          if (!same) db.roster.push({ id: p.id, name: p.name, number: p.number, active: true });
+      if (existing && !confirm(`This game (${gameTitleText(g)}, ${fmtDate(g.date)}) is already here. Replace it with the imported copy?`)) return;
+      // Scouting players belong to the other team: never match them to, or add them to, the roster.
+      if (!isScouting(g)) {
+        mapGameToRoster(g);
+        // Bring in any players we don't have yet so names stay editable here.
+        for (const p of g.players) {
+          if (!db.roster.some(r => r.id === p.id) && db.roster.length < MAX_PLAYERS && !p.hidden) {
+            const same = db.roster.find(r => r.name === p.name && String(r.number) === String(p.number));
+            if (!same) db.roster.push({ id: p.id, name: p.name, number: p.number, active: true });
+          }
         }
       }
       db.games = db.games.filter(x => x.id !== g.id);
@@ -982,6 +1277,11 @@
     }
     return out;
   }
+  // Scouting entry: same as the roster format, but a line that's only a number is a jersey number.
+  const parseScoutText = text => String(text || '').split(/\r?\n/).flatMap(line => {
+    const m = line.trim().match(/^#?\s*(\d{1,3})$/);
+    return m ? [{ number: m[1], name: '' }] : parseRosterText(line);
+  });
   const rosterFileToText = data => (data.players || []).map(p => `${p.number ?? ''} ${p.name ?? ''}`.trim()).join('\n');
   // Team name / color / logo carried in a roster or backup file.
   function brandFrom(data) {
@@ -1039,6 +1339,9 @@
         : data.type === 'bstat-backup' ? data.data?.roster
         : data.type === 'bstat-game' ? data.game?.players : null;
       if (!Array.isArray(players)) { alert("That file doesn't contain a roster."); return; }
+      if (data.type === 'bstat-game' && (data.gameType === 'scouting' || data.game?.gameType === 'scouting')) {
+        alert("That's a scouting game file. Its players are another team's, so they can't be used as your roster."); return;
+      }
       lines = rosterFileToText({ players });
       brand = brandFrom(data);
     }
@@ -1108,10 +1411,12 @@
     return `${start}–${String(start + 1).slice(2)}`;
   }
   let seasonFilter = 'all', seasonMode = 'avg', seasonSort = { key: 'pts', dir: -1 };
-  const seasonList = () => [...new Set(db.games.map(g => seasonOf(g.date)))].sort().reverse();
+  // Season stats are my team only: scouting games never count.
+  const ownGames = () => db.games.filter(g => !isScouting(g));
+  const seasonList = () => [...new Set(ownGames().map(g => seasonOf(g.date)))].sort().reverse();
   function seasonGames(includeExcluded = false) {
     if (seasonFilter !== 'all' && !seasonList().includes(seasonFilter)) seasonFilter = 'all';
-    return db.games
+    return ownGames()
       .filter(g => (includeExcluded || !g.excludeFromSeason) && (seasonFilter === 'all' || seasonOf(g.date) === seasonFilter))
       .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.created - b.created);
   }
@@ -1293,7 +1598,8 @@
       </table></div>
       <div class="modal-actions"><button class="btn primary" data-act="close-modal">Done</button></div>`);
   }
-  modal.addEventListener('close', () => modal.classList.remove('wide'));
+  // 'close' fires asynchronously: if another sheet opened in the meantime, leave it alone.
+  modal.addEventListener('close', () => { if (modal.open) return; modal.classList.remove('wide', 'court'); pendingShot = null; });
 
   function seasonCSV() {
     const d = seasonData();
@@ -1392,6 +1698,8 @@
               <input type="checkbox" data-setting="trackMisses" ${s.trackMisses ? 'checked' : ''}></label>
             <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with FT / 2PT / 3PT buttons.</small></span>
               <input type="checkbox" data-setting="trackOpponent" ${s.trackOpponent ? 'checked' : ''}></label>
+            <label class="toggle"><span>Chart shot locations<small>After a 2PT or 3PT tap (made or missed), tap the court where the shot came from. Free throws aren't charted.</small></span>
+              <input type="checkbox" data-setting="chartShots" ${s.chartShots ? 'checked' : ''}></label>
             <div class="toggle"><span>Game format<small>Applies to new games.</small></span>
               <span class="seg">
                 <label><input type="radio" name="pt" data-setting="periodType" value="quarters" ${s.periodType !== 'halves' ? 'checked' : ''}>Quarters</label>
@@ -1449,7 +1757,7 @@
     'delete-game': el => {
       const g = getGame(el.dataset.id);
       if (!g) return;
-      if (!confirm(`Delete the game vs ${g.opponent || 'Opponent'} on ${fmtDate(g.date)}? This can't be undone.`)) return;
+      if (!confirm(`Delete the game ${gameTitleText(g)} on ${fmtDate(g.date)}? This can't be undone.`)) return;
       db.games = db.games.filter(x => x.id !== g.id);
       save();
       renderGames();
@@ -1458,9 +1766,17 @@
     // live game
     add: el => {
       const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
-      const e = addEvent(g, cell.dataset.pid, cell.dataset.stat, Number(el.dataset.v));
-      updateGame(g); flash(cell); toast(describe(g, e), true);
+      const { pid, stat } = cell.dataset, v = Number(el.dataset.v);
+      // Field goals (not free throws) go through the court sheet when charting is on.
+      if (db.settings.chartShots && (stat === 'pts' || stat === 'miss') && v > 1) { courtSheet(g, pid, stat, v); return; }
+      commitAdd(g, pid, stat, v);
     },
+    'cs-tap': (el, e) => courtTap(el, e),
+    'cs-save': el => saveShot(Number(el.dataset.v)),
+    'cs-skip': () => saveShot(pendingShot?.v, false),
+    'player-sheet': el => playerSheet(current(), el.dataset.pid),
+    'player-save': el => savePlayerSheet(current(), el.dataset.pid),
+    'scout-add': () => addScoutPlayers(current()),
     minus: el => {
       const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
       const e = removeLast(g, cell.dataset.pid, cell.dataset.stat, gridScope === 'q' ? g.period : 0);
@@ -1519,7 +1835,9 @@
     },
 
     // box score
-    'box-filter': el => { boxFilter = Number(el.dataset.n); renderBox(current()); },
+    'box-filter': el => { boxFilter = Number(el.dataset.n); keepScroll(() => renderBox(current())); },
+    'box-tab': el => { boxTab = el.dataset.t; keepScroll(() => renderBox(current())); },
+    'chart-player': el => { chartPlayer = el.dataset.pid; keepScroll(() => renderBox(current())); },
     'season-filter': el => { seasonFilter = el.dataset.s; keepScroll(renderSeason); },
     'season-mode': el => { seasonMode = el.dataset.m; keepScroll(renderSeason); },
     'season-sort': el => {
@@ -1649,6 +1967,23 @@
     if (el.id === 'logo-input' && el.files && el.files[0]) loadLogo(el.files[0]);
     if (el.dataset.change === 'custom-accent') { db.settings.accent = el.value; save(); applyTeamColors(); keepScroll(renderSettings); }
     if (el.name === 'rmode') updateRosterPreview();
+    if (el.name === 'gtype') {
+      const scouting = el.value === 'scouting';
+      $('#ng-ours').hidden = scouting;
+      $('#ng-scout').hidden = !scouting;
+      $('#ng-opp-lbl').textContent = scouting ? 'Team you’re scouting' : 'Opponent';
+      $('#new-game-form input[name="opponent"]').placeholder = scouting ? 'e.g. Benzie Central' : 'e.g. Eagles';
+      if (scouting) $('#ng-scout textarea').focus();
+    }
+    if (el.name === 'cs-v' && pendingShot) { pendingShot.v = Number(el.value); updateCourtSheet(); }
+  });
+  // Enter in the player note saves it.
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.closest?.('#ps-note, #ps-num, #ps-name')) {
+      e.preventDefault();
+      const btn = $('[data-act="player-save"]');
+      if (btn) actions['player-save'](btn);
+    }
   });
 
   // Keyboard: Cmd/Ctrl+Z undoes during a game (handy with a keyboard case).
