@@ -29,7 +29,8 @@
       stats: { pts: true, oreb: true, dreb: true, ast: true, stl: true, blk: true, to: false, pf: false },
       trackMisses: false,
       trackOpponent: false,
-      chartShots: false, // tap a half court to record where 2s and 3s were taken
+      chartShots: false,        // our games: tap a half court to record where 2s and 3s were taken
+      chartShotsScouting: true, // scouting games: same, on by default (that's what film study is for)
       periodType: 'quarters',
       theme: 'auto',
       accent: '',     // team color (hex); '' = default orange
@@ -1698,8 +1699,10 @@
               <input type="checkbox" data-setting="trackMisses" ${s.trackMisses ? 'checked' : ''}></label>
             <label class="toggle"><span>Track opponent score<small>Adds a small opponent score with FT / 2PT / 3PT buttons.</small></span>
               <input type="checkbox" data-setting="trackOpponent" ${s.trackOpponent ? 'checked' : ''}></label>
-            <label class="toggle"><span>Chart shot locations<small>After a 2PT or 3PT tap (made or missed), tap the court where the shot came from. Free throws aren't charted.</small></span>
+            <label class="toggle"><span>Chart shot locations — our games<small>After a 2PT or 3PT tap (made or missed), tap the court where the shot came from. Free throws aren't charted.</small></span>
               <input type="checkbox" data-setting="chartShots" ${s.chartShots ? 'checked' : ''}></label>
+            <label class="toggle"><span>Chart shot locations — scouting games<small>Same court tap when watching an opponent's film.</small></span>
+              <input type="checkbox" data-setting="chartShotsScouting" ${s.chartShotsScouting ? 'checked' : ''}></label>
             <div class="toggle"><span>Game format<small>Applies to new games.</small></span>
               <span class="seg">
                 <label><input type="radio" name="pt" data-setting="periodType" value="quarters" ${s.periodType !== 'halves' ? 'checked' : ''}>Quarters</label>
@@ -1768,7 +1771,8 @@
       const g = current(); if (lockedMsg(g)) return; const cell = el.closest('.cell');
       const { pid, stat } = cell.dataset, v = Number(el.dataset.v);
       // Field goals (not free throws) go through the court sheet when charting is on.
-      if (db.settings.chartShots && (stat === 'pts' || stat === 'miss') && v > 1) { courtSheet(g, pid, stat, v); return; }
+      const charting = isScouting(g) ? db.settings.chartShotsScouting : db.settings.chartShots;
+      if (charting && (stat === 'pts' || stat === 'miss') && v > 1) { courtSheet(g, pid, stat, v); return; }
       commitAdd(g, pid, stat, v);
     },
     'cs-tap': (el, e) => courtTap(el, e),
