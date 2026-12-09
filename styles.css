@@ -689,3 +689,92 @@ table.box td.z { opacity: .4; font-weight: 700; }
 .grid.locked .cell.shot:not(.miss) { background: color-mix(in srgb, var(--accent) 7%, var(--fill-2)); }
 .cell.shot:not(.miss) .plus { background: color-mix(in srgb, var(--accent) 10%, var(--fill)); }
 .rl:has(+ .cell.shot:not(.miss)) { color: var(--accent); }
+
+/* ---------- Shot charting & scouting ---------- */
+:root { --court-floor: #f4e6cc; --court-line: rgba(92, 62, 30, .6); --court-shade: rgba(60, 50, 40, .28); }
+:root[data-theme="dark"] { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); --court-shade: rgba(0, 0, 0, .5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --court-floor: #2a251e; --court-line: rgba(240, 220, 190, .5); --court-shade: rgba(0, 0, 0, .5); } }
+.court { display: block; width: 100%; height: auto; aspect-ratio: 51.2 / 43.2; }
+.court .c-floor { fill: var(--court-floor); }
+.court .c-paint { fill: var(--accent-soft); }
+.court .c-shade { fill: var(--court-shade); }
+.court .c-lines { fill: none; stroke: var(--court-line); stroke-width: .22; stroke-linecap: round; }
+.court .c-dash { stroke-dasharray: .9 .7; }
+.court .c-board { stroke-width: .45; }
+.court .dot.made { fill: var(--accent); stroke: var(--court-floor); stroke-width: .2; }
+.court .dot.miss { fill: none; stroke: var(--ink); stroke-width: .3; }
+.court .dot.pending { stroke-width: .35; }
+.court .dot.made.pending { stroke: var(--ink); }
+
+/* Court sheet: fits an iPhone screen without scrolling; big buttons for one hand. */
+dialog.court { width: min(600px, calc(100vw - 16px)); max-width: none; max-height: calc(100dvh - 16px); overflow: visible; }
+dialog.court > .modal-body { padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+.cs { display: flex; flex-direction: column; gap: 10px; }
+.cs-head { display: flex; align-items: center; gap: 8px; }
+.cs-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.cs-title b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-title span { font-size: 13px; color: var(--muted); }
+.cs-val { display: inline-flex; }
+.cs-val label { height: 40px; min-width: 54px; font-size: 15px; }
+.cs-court { display: flex; justify-content: center; }
+.cs-court .court {
+  /* explicit width AND height: the dialog sizes itself before an SVG aspect-ratio applies */
+  --cs-w: min(calc(100vw - 40px), 576px, calc((100dvh - 170px) * 1.185));
+  width: var(--cs-w); height: calc(var(--cs-w) / 1.185); max-height: none; cursor: crosshair; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.cs-foot { display: flex; flex-direction: column; gap: 8px; }
+.cs-btns { display: flex; gap: 8px; }
+.cs-btns .btn { flex: 1; height: 50px; font-size: 16px; }
+.cs-warn { color: var(--warn); font-weight: 700; text-align: center; font-size: 15px; }
+/* Phone held sideways: court on the left, controls in a column on the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  dialog.court { width: calc(100vw - 16px); max-width: 860px; }
+  .cs { display: grid; grid-template-columns: minmax(0, 1fr) 210px; grid-template-rows: auto 1fr; grid-template-areas: "court head" "court foot"; gap: 10px 14px; }
+  .cs-head { grid-area: head; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title close" "val val"; gap: 10px 4px; align-items: start; }
+  .cs-head .cs-title { grid-area: title; }
+  .cs-head .icon-btn { grid-area: close; }
+  .cs-val { grid-area: val; display: flex; } .cs-val label { flex: 1; height: 44px; }
+  .cs-court { grid-area: court; }
+  .cs-court .court { --cs-h: min(calc(100dvh - 48px), calc((100vw - 270px) / 1.185)); height: var(--cs-h); width: calc(var(--cs-h) * 1.185); }
+  .cs-foot { grid-area: foot; justify-content: flex-end; }
+  .cs-btns { flex-direction: column-reverse; }
+  .cs-btns .btn { flex: none; width: 100%; }
+}
+
+/* Player notes */
+.ph[data-act] { cursor: pointer; }
+.ph[data-act]:active { opacity: .6; }
+.ph.has-note .ph-num::after {
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); margin-left: 3px; vertical-align: top;
+}
+.pnote { display: block; font-size: 12px; font-weight: 500; color: var(--muted); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-id { display: flex; gap: 12px; }
+.ps-id .field:first-child input { width: 84px; text-align: center; }
+.field textarea.ta, textarea.ta {
+  width: 100%; border: 0; border-radius: var(--r); padding: 12px 14px; outline: none; color: var(--ink);
+  background: var(--fill-2); font-size: 16px; font-weight: 500; line-height: 1.5; resize: vertical; min-height: 64px;
+}
+textarea.ta:focus { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Scouting */
+.scout-tag { color: var(--accent); font-weight: 800; }
+.hero .scout-tag { color: inherit; opacity: .75; }
+.seg.gtype { display: flex; align-self: stretch; }
+.seg.gtype label { flex: 1; height: 40px; font-size: 15px; }
+
+/* Shot chart tab */
+.box-tabs .chip { height: 36px; gap: 6px; padding: 0 14px; }
+.box-tabs .chip .ic { width: 16px; height: 16px; }
+.chart-card { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; font-size: 15px; }
+.chart-sum { font: 700 15px var(--font-num); font-variant-numeric: tabular-nums; }
+.chart-sum span { color: var(--accent); }
+.chart-court .court { max-height: 62dvh; margin: 0 auto; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); align-items: center; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend .muted { color: var(--muted); }
+.lg { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.lg.made { background: var(--accent); }
+.lg.miss { border: 2px solid var(--ink); }
+@media print { .box-tabs { display: none !important; } .chart-card { box-shadow: none; border: 1px solid #ddd; } }
+.field[hidden] { display: none; }
